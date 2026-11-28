@@ -1,15 +1,15 @@
 [*]
 [*] GTKWave Analyzer v3.4.0 (w)1999-2022 BSI
-[*] Sat Aug 30 04:07:03 2025
+[*] Sun Nov  1 13:30:11 2026
 [*]
 [dumpfile] "/home/toivo/code/tinytapeout/ttsky25a-chiptune-periph/test/tb.vcd"
-[dumpfile_mtime] "Sat Aug 30 04:02:58 2025"
-[dumpfile_size] 59967445
+[dumpfile_mtime] "Sun Nov  1 12:58:15 2026"
+[dumpfile_size] 20852450
 [savefile] "/home/toivo/code/tinytapeout/ttsky25a-chiptune-periph/test/tb.gtkw"
-[timestart] 1139470000
+[timestart] 113035000
 [size] 2323 1284
 [pos] -1 -1
-*-18.534533 1141133000 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+*-18.534533 114944000 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
 [treeopen] tb.
 [treeopen] tb.test_harness.
 [treeopen] tb.test_harness.user_peripheral.
@@ -36,7 +36,6 @@ tb.test_harness.user_peripheral.mc_alu_unit.state[2:0]
 -
 @22
 tb.test_harness.user_peripheral.mc_alu_unit.alu_unit.acc[12:0]
-tb.test_harness.user_peripheral.mc_alu_unit.alu_unit.out_acc[11:0]
 @28
 tb.test_harness.user_peripheral.mc_alu_unit.alu_unit.pred
 tb.test_harness.user_peripheral.mc_alu_unit.alu_unit.part
@@ -51,14 +50,11 @@ tb.test_harness.user_peripheral.data_write_n[1:0]
 tb.test_harness.user_peripheral.data_read_n[1:0]
 @22
 tb.test_harness.user_peripheral.data_in[31:0]
-@28
-tb.test_harness.i_spi_reg.state[2:0]
-@22
 tb.test_harness.user_peripheral.address[5:0]
 @28
 tb.test_harness.user_peripheral.data_ready
 tb.test_harness.user_peripheral.reg_rdata_valid_next
-@22
+@23
 tb.test_harness.user_peripheral.data_out[31:0]
 @200
 -
@@ -97,7 +93,6 @@ tb.test_harness.user_peripheral.mc_alu_unit.reg_we
 @22
 tb.test_harness.user_peripheral.mc_alu_unit.reg_waddr[5:0]
 tb.test_harness.user_peripheral.mc_alu_unit.reg_waddr_internal[5:0]
-@23
 tb.test_harness.user_peripheral.mc_alu_unit.reg_waddr_eff[5:0]
 @200
 -
@@ -105,10 +100,6 @@ tb.test_harness.user_peripheral.mc_alu_unit.reg_waddr_eff[5:0]
 tb.test_harness.user_peripheral.mc_alu_unit.reg_we_eff
 @22
 tb.test_harness.user_peripheral.mc_alu_unit.reg_waddr_eff[5:0]
-tb.test_harness.user_peripheral.mc_alu_unit.reg_wdata_eff[12:0]
-tb.test_harness.user_peripheral.mc_alu_unit.reg_wdata_eff_next[12:0]
-@28
-tb.test_harness.user_peripheral.mc_alu_unit.reg_we_prev
 @200
 -
 @22

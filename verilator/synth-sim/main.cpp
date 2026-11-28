@@ -13,6 +13,8 @@
 #include "verilated.h"
 #include <verilated_vcd_c.h>
 
+#include "../pwl_model.h"
+
 //#define STEREO_ON
 //#define STEREO_POS_ON // might have an effect even if stereo is off, affecting the subchannels
 
@@ -57,6 +59,8 @@ const int log2_downsampling = 4;
 // 20: decreasing dcounter_step, C2
 // 21: decreasing dcounter_step, C2-Eb2-G2-Bb2
 // 22: C - G - C - G, the latter two with pitch doubling
+// 23: C2 with ext_amp, amp sweep from 255 to 0 for n_clamp increasing from 0 to 3
+// 24: C2 with ext_amp, amp sweep from 0 to 255 for n_clamp increasing from 0 to 3
 const int tune = 1;
 
 //const bool DETUNE_ON = false;
@@ -105,10 +109,16 @@ const int MODE_BIT_QUANT2 = 15;
 const int MODE_FLAGS_4_BIT = MODE_FLAG_QUANTIZE | (4 << MODE_BIT_QUANT0);
 
 
+const int PMODE_BIT_DOUBLE_PITCH = 0;
+const int PMODE_BIT_N_CLAMP0 = 1;
+const int PMODE_BIT_N_CLAMP1 = 2;
+
+
 const int CFG_FLAG_STEREO_EN = 1;
 const int CFG_FLAG_STEREO_POS_EN = 2;
 const int CFG_BIT_DETUNE_STEP0 = 3;
 const int CFG_FLAG_LINEAR_NOISE = 1 << 12;
+const int CFG_FLAG_EXT_AMP = 1 << 13;
 
 
 #ifdef DOWNSAMPLE
@@ -117,15 +127,6 @@ const int LOG2_DOWNSAMPLING = log2_downsampling;
 const int LOG2_DOWNSAMPLING = 0;
 #endif
 
-
-const int MAX_CYCLES_PER_SAMPLE = 64;
-const int NUM_CHANNELS = 4;
-
-const int BITS = 12;
-const int OCT_BITS = 3;
-const int MANTISSA_BITS = 10;
-const int PERIOD_BITS = OCT_BITS + MANTISSA_BITS;
-const int OUT_ACC_FRAC_BITS = 4;
 
 const int FILTER_OUT_TAPS = 8;
 const int LOG2_FILTER_DOWNSAMPLING = 4;
@@ -189,7 +190,7 @@ int encode_sweep_rate(int sweep_rate) {
 
 void period_write(int channel, int period) { reg_write(PERIOD_ADDR, channel, period); }
 //void period_write(int channel, int octave, int mantissa) { period_write(channel, (octave << MANTISSA_BITS) | mantissa); }
-void period_write(int channel, int octave, int mantissa, bool double_pitch=false) { period_write(channel, (double_pitch << PERIOD_BITS) | (octave << MANTISSA_BITS) | mantissa); }
+void period_write(int channel, int octave, int mantissa, int pmode=0) { period_write(channel, (pmode << PERIOD_BITS) | (octave << MANTISSA_BITS) | mantissa); }
 
 void amp_write(int channel, int amp) { reg_write(AMP_ADDR, channel, amp); }
 void mode_write(int channel, int detune_exp, int flags=0, int phase_factors=0) { reg_write(MODE_ADDR, channel, (((phase_factors&7)<<4)|(detune_exp*DETUNE_ON)&7) | flags); }
@@ -208,7 +209,8 @@ void modeparams_write(int channel, int detune_exp, int pwm_offset, int slope0, i
 }
 
 void sweep_period_amp_write(int channel, int period_sweep_rate, int period_sign, int amp_sweep_rate=0, int amp_target=0) {
-	reg_write(SWEEP_PA_ADDR, channel, ((encode_sweep_rate(period_sweep_rate) | (period_sign<<4)) << 8) | (amp_sweep_rate|(amp_target << 4)));
+//	reg_write(SWEEP_PA_ADDR, channel, ((encode_sweep_rate(period_sweep_rate) | (period_sign<<4)) << 8) | (amp_sweep_rate|(amp_target << 4)));
+	reg_write(SWEEP_PA_ADDR, channel, ((encode_sweep_rate(period_sweep_rate) | (period_sign<<4)) << 8) | (amp_sweep_rate|((amp_target&15) << 4)) | ((amp_target&16)<<11));
 }
 
 void sweep_pwmoffs_slope_write(int channel, int pwmoffs_sweep_rate, int pwmoffs_sign, int slope_sweep_rate=0, int slope_sign=0, int slope_cfg=0) {
@@ -316,6 +318,7 @@ int main(int argc, char** argv) {
 #endif
 
 	if (tune == 19) cfg |= CFG_FLAG_LINEAR_NOISE;
+	if (tune == 23 || tune == 24) cfg |= CFG_FLAG_EXT_AMP;
 
 	//if (cfg != 0) cfg_write(cfg);
 	cfg_write(cfg);
@@ -330,7 +333,7 @@ int main(int argc, char** argv) {
 			amp_write(channel, 0); // Silence all channels
 			//mode_write(channel, 6);
 
-			if (tune != 11 && tune != 13 && tune != 14 && tune != 15 && tune != 16 && tune != 17 && tune != 2 && tune != 10 && tune != 19) {
+			if (tune != 11 && tune != 13 && tune != 14 && tune != 15 && tune != 16 && tune != 17 && tune != 2 && tune != 10 && tune != 19 && tune != 23) {
 				//int tri_offset = (1 << (BITS-1-2)) - (1 << (BITS-2));
 				//int tri_offset = (1 << (BITS-2-2)) - (1 << (BITS-2));
 				int params = (((tri_offset >> (BITS-2-8))&255)<<8) | ((slope_offset >> (BITS-3-4))*17);
@@ -457,6 +460,19 @@ int main(int argc, char** argv) {
 	} else if (tune == 22) {
 		amp_write(0, 63);
 		mode_write(0, 5*DETUNE_ON);
+	} else if (tune == 23 || tune == 24) {
+		amp_write(0, tune == 23 ? 255 : 0);
+		period_write(0, 2, note_mantissas[0], 0); // C2
+		int detune_exp = 0, phase_factors = 0;
+#ifdef STEREO_ON
+		detune_exp = 5;
+#ifdef STEREO_POS_ON
+		phase_factors = 5;
+#endif
+#endif
+		mode_write(0, detune_exp, 0, phase_factors);
+		int sweep_rate = LOG2_SAMPLES_PER_NOTE + LOG2_DOWNSAMPLING - 2 - 8 - 1 + 2;
+		sweep_period_amp_write(0, 0, 0, sweep_rate, tune == 23 ? 0 : 31);
 	}
 
 // Main loop
@@ -535,20 +551,20 @@ int main(int argc, char** argv) {
 
 #ifndef STEREO_ON // TODO: test even with stereo
 			int pwm_adj = pwm_acc - curr_pwm_offset;
-			//if (i > 0 && pwm_acc > 0 && pwm_adj*16 != sample) {
-			if (i > 0 && pwm_adj*16 != sample) {
+			//if (i > 0 && pwm_acc > 0 && (pwm_adj<<OUT_ACC_FRAC_BITS) != sample) {
+			if (i > 0 && (pwm_adj<<OUT_ACC_FRAC_BITS) != sample) {
 #ifdef STEREO_ON
 				printf("side = %d: ", side);
 #endif
-				printf("(%d, %d): sample = %d, pwm_adj = %d, error = pwm_adj - (sample>>4) = %d\n", i, subsample, sample, pwm_adj, pwm_adj - (sample>>4));
+				printf("(%d, %d): sample = %d, pwm_adj = %d, error = pwm_adj - (sample>>OUT_ACC_FRAC_BITS) = %d\n", i, subsample, sample, pwm_adj, pwm_adj - (sample>>OUT_ACC_FRAC_BITS));
 				run = false;
 			}
 #endif
 
 			pwm_acc = 0;
 
-			sample = (top->out_acc_out & (-1 << OUT_ACC_FRAC_BITS)) - (output_offset << 4);
-			if (sample >= (1 << (BITS - 1))) sample -= (1 << BITS);
+			sample = (top->out_acc_out & (-1 << OUT_ACC_FRAC_BITS)) - (output_offset << OUT_ACC_FRAC_BITS);
+			//if (sample >= (1 << (BITS - 1))) sample -= (1 << BITS);
 			//printf("%d ", sample);
 			//if (subsample == 0 && i > ((1<<15) - 256)) printf("%d ", sample); //!!!!
 
@@ -558,7 +574,8 @@ int main(int argc, char** argv) {
 #else
 			float *accs = accs_l;
 #endif
-			for (int j = 0; j < FILTER_OUT_TAPS; j++) accs[j] += sample * (1.0f * FILTER_OUT_TAPS / (1 << BITS)) * filter_kernel[j*FILTER_DOWNSAMPLING + (subsample << (LOG2_FILTER_DOWNSAMPLING - LOG2_DOWNSAMPLING))];
+			// Why the factor 4 in 4 << OUTPUT_BITS? It seems to be needed to get the right scaling.
+			for (int j = 0; j < FILTER_OUT_TAPS; j++) accs[j] += sample * (1.0f * FILTER_OUT_TAPS / (4 << OUTPUT_BITS)) * filter_kernel[j*FILTER_DOWNSAMPLING + (subsample << (LOG2_FILTER_DOWNSAMPLING - LOG2_DOWNSAMPLING))];
 #endif
 
 #ifdef STEREO_ON
@@ -735,6 +752,18 @@ int main(int argc, char** argv) {
 
 				period_write(0, octave, mantissa, t >=2);
 			}
+		} else if (tune == 23 || tune == 24) {
+/*
+			// Set decreasing amp
+			//int amp = (~(i >> (2+LOG2_SAMPLES_PER_NOTE - 8))) & 255;
+			int amp = (~(i >> (LOG2_SAMPLES_PER_NOTE - 8))) & 255;
+			amp_write(0, amp);
+*/
+			if ((i & ((1 << LOG2_SAMPLES_PER_NOTE) - 1)) == 0) amp_write(0, tune == 23 ? 255 : 0);
+
+			// Set increasing n_clamp
+			int n_clamp = (i >> (2+LOG2_SAMPLES_PER_NOTE - 2)) & 3;
+			period_write(0, 2, note_mantissas[0], n_clamp << PMODE_BIT_N_CLAMP0); // C2
 		}
 	}
 

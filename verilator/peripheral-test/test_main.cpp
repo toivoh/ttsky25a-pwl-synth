@@ -13,6 +13,10 @@
 #include "verilated.h"
 #include <verilated_vcd_c.h>
 
+#include "../pwl_model.h"
+
+int trace_countdown = 0;
+//int trace_countdown = 3054-256;
 
 //#define TRACE_ON
 //#define DEBUG_PRINTS
@@ -22,6 +26,10 @@
 //#define DEBUG_SLOPE
 //#define DEBUG_AMP_CLAMP
 //#define DEBUG_ADD_COMMON_SAT
+//#define DEBUG_SWEEPS
+
+
+//#define DONT_TEST_AMP_SWEEPS
 
 
 #define TEST_SLOPE
@@ -40,19 +48,6 @@
 const int seq_extra_exp = 0;
 
 
-// ~64 MHz clock
-//const int PWL_SPEEDUP = 0;
-
-// ~32 MHz clock
-const int PWL_SPEEDUP = 1;
-
-
-const int DETUNE_SRC_RSHIFT = 6 - PWL_SPEEDUP;
-
-
-const int PMODE_BITS = 1;
-
-
 //#define USE_P_LATCHES_ONLY
 #define USE_NEW_READ
 #define USE_ORION_WAVE
@@ -67,28 +62,17 @@ const int PMODE_BITS = 1;
 #define USE_DETUNE_FIFTH
 #define USE_QUANTIZATION_LEVEL
 #define USE_DETUNE_COUNTER
+#define USE_TEMP_REGISTER
+#define USE_EXT_AMP
 
 
-const int INTERFACE_REGISTER_SHIFT = 0;
-
-const int MAX_CYCLES_PER_SAMPLE = 64;
-const int LOG2_NUM_CHANNELS = 2;
-const int NUM_CHANNELS = 1 << LOG2_NUM_CHANNELS;
-
-const int BITS = 12;
-const int PHASE_BITS = BITS;
-const int OCT_BITS = 3;
-const int MANTISSA_BITS = 10;
-const int PERIOD_BITS = OCT_BITS + MANTISSA_BITS;
-const int OUT_ACC_FRAC_BITS = 4;
-const int OUT_ACC_INITIAL_TOP = 512 >> OUT_ACC_FRAC_BITS;
-const int OUT_ACC_INITIAL_TOP_STEREO = 768 >> OUT_ACC_FRAC_BITS;
-const int OCT_COUNTER_BITS = 24;
-const int LFSR_HIGHEST_OCT = 2 - PWL_SPEEDUP;
-const int LFSR_HIGHEST_OCT2 = 3 - PWL_SPEEDUP;
-
-const int OUT_RSHIFT = 4;
-const int REV_PHASE_SHR = 0;
+#ifdef USE_EXT_AMP
+const int AMP_BITS = 8;
+const int PMODE_BITS = 3;
+#else
+const int AMP_BITS = 6;
+const int PMODE_BITS = 1;
+#endif
 
 
 const int REG_PERIOD = 0;
@@ -108,10 +92,10 @@ const int REG_DETUNE_COUNTER = 10;
 #endif
 const int REGS_PER_CHANNEL = 9; // Keep at 9; Don't count oct_counter; it is still counted as a core register
 
-const int num_reg_rand_bits[REGS_PER_CHANNEL] = {OCT_BITS + MANTISSA_BITS + PMODE_BITS, 6, 8, 8, 8, 16, 16, 16, BITS};
+const int num_reg_rand_bits[REGS_PER_CHANNEL] = {OCT_BITS + MANTISSA_BITS + PMODE_BITS, AMP_BITS, 8, 8, 8, 16, 16, 16, BITS};
 // Only used for swept parameters:
-const int reg_bits[] = {OCT_BITS + MANTISSA_BITS, 6, 8, 8, 8};
-const int sweep_bits[] = {5, 7, 7, 7, 5};
+const int reg_bits[] = {OCT_BITS + MANTISSA_BITS, AMP_BITS, 8, 8, 8};
+const int sweep_bits[] = {5, AMP_BITS == 8 ? 9 : 7, 7, 7, 5};
 const int pre_sweep[] = {0, 3, 5, 7, 1}; // Used to set oct_counter values that will activate the sweep for the corresponding parameter
 
 
@@ -137,6 +121,8 @@ const int MODE_FLAGS_OSC_SYNC_MASK = MODE_FLAG_OSC_SYNC_EN | MODE_FLAG_OSC_SYNC_
 
 
 const int PMODE_BIT_DOUBLE_PITCH = 0;
+const int PMODE_BIT_N_CLAMP0 = 1;
+const int PMODE_BIT_N_CLAMP1 = 2;
 
 
 const int CFG_FLAG_STEREO_EN = 1;
@@ -145,6 +131,7 @@ const int CFG_FLAG_QUANTIZATION_FIX = 4;
 const int CFG_BIT_DETUNE_STEP0 = 3;
 const int CFG_DETUNE_STEP_BITS = 9;
 const int CFG_FLAG_LINEAR_NOISE = 1 << 12;
+const int CFG_FLAG_EXT_AMP = 1 << 13;
 
 
 const int STATE_CMP_REV_PHASE = 0;
@@ -173,7 +160,7 @@ const int TST_ADDR_LAST_OSC_WRAPPED = 7;
 const int TST_ADDR_DETUNE_COUNTER = 8;
 const int TST_ADDR_NUM = 9;
 
-const int core_reg_bits[TST_ADDR_NUM] = {BITS+1, BITS, 1, 1, 18-(BITS-1), 24, OUT_ACC_FRAC_BITS, 1, 32};
+const int core_reg_bits[TST_ADDR_NUM] = {BITS+1, OUT_ACC_BITS, 1, 1, 18-(BITS-1), 24, OUT_ACC_FRAC_BITS, 1, 32};
 
 
 // TODO
@@ -183,12 +170,15 @@ const int core_reg_bits[TST_ADDR_NUM] = {BITS+1, BITS, 1, 1, 18-(BITS-1), 24, OU
 Vtqvp_toivoh_pwl_synth *top;
 VerilatedVcdC *m_trace;
 int sim_time = 0;
-
+int timestep_counter = 0;
 
 inline void trace() {
+	if (trace_countdown == 0) {
 #ifdef TRACE_ON
-	m_trace->dump(sim_time); sim_time++;
+		m_trace->dump(sim_time);
+		sim_time++;
 #endif
+	}
 }
 
 //int pwm_acc;
@@ -206,6 +196,16 @@ void timestep() {
 	top->eval();
 	trace();
 //	top->clk = 0; top->eval(); top->clk = 1; top->eval();
+
+	timestep_counter++;
+	if (trace_countdown > 0) trace_countdown--;
+
+#ifdef TRACE_ON
+	if (sim_time >= 2048) {
+		printf("Tracing, sim_time >= 2048, stopping at timestep_counter = %d\n\n", timestep_counter);
+		exit(1);
+	}
+#endif
 }
 
 
@@ -248,7 +248,7 @@ int read_core_reg_from_rtl(int addr) {
 
 	return data;
 }
-	
+
 int read_acc12() {
 	int data = read_core_reg_from_rtl(TST_ADDR_ACC) & ((1 << BITS) - 1);
 	if (data >= (1 << (BITS-1))) data -= (1 << BITS);
@@ -301,17 +301,26 @@ int read_reg_from_rtl(int channel, int reg) {
 #endif
 }
 
+#ifdef USE_TEMP_REGISTER
+const int COMMON_SAT_CHANNEL_MASK = 0;
+const int COMMON_SAT_CHANNEL_MASK_STEREO = 1;
+#else
+const int COMMON_SAT_CHANNEL_MASK = -1;
+const int COMMON_SAT_CHANNEL_MASK_STEREO = -1;
+#endif
+
 
 struct Model {
 	int term_index;
-	int acc, out_acc, out_acc_alt_frac, pred, part, lfsr_extra_bits, oct_counter, cfg, detune_counter;
+	int acc, out_acc, out_acc_alt_frac, pred, part, lfsr_extra_bits, oct_counter, cfg, detune_counter, temp;
 	bool last_osc_wrapped;
 	int regs[NUM_CHANNELS*REGS_PER_CHANNEL];
 	int saved_phase_data[NUM_CHANNELS];
 
 	Model() {
 		term_index = 0;
-		acc = out_acc = out_acc_alt_frac = pred = part = lfsr_extra_bits = oct_counter = cfg = detune_counter = 0;
+		acc = out_acc = out_acc_alt_frac = pred = part = lfsr_extra_bits = oct_counter = detune_counter = temp = 0;
+		cfg = 0x800;
 		last_osc_wrapped = false;
 		memset(regs, 0, sizeof(regs));
 		memset(saved_phase_data, 0, sizeof(saved_phase_data));
@@ -336,33 +345,41 @@ struct Model {
 	bool phase_factor_en() { return !stereo_pos_en(); }
 	//bool common_sat() { return get_channel() == 0 && ((get_channel_reg(REG_MODE) & MODE_FLAG_COMMON_SAT) != 0) && !stereo_en(); }
 #ifdef USE_COMMON_SAT_STEREO
+#ifdef USE_TEMP_REGISTER
+	bool _common_sat() {
+		if (stereo_en()) return (get_reg(get_channel()&~1, REG_MODE) & MODE_FLAG_COMMON_SAT) != 0;
+		else return (get_channel_reg(REG_MODE) & MODE_FLAG_COMMON_SAT) != 0;
+	}
+#else
 	bool _common_sat() { return ((get_reg(0, REG_MODE) & MODE_FLAG_COMMON_SAT) != 0); }
+#endif
 	bool common_sat_store() {
 		return _common_sat() && (stereo_en()
-			? (get_channel() == 0)
-			: (get_channel() == 0 && get_subchannel() == 0)
+			? ((get_channel() & COMMON_SAT_CHANNEL_MASK_STEREO) == 0)
+			: ((get_channel() & COMMON_SAT_CHANNEL_MASK) == 0 && get_subchannel() == 0)
 		);
 	}
 	bool common_sat_add() {
 		return _common_sat() && (stereo_en()
-			? (get_channel() == 1)
-			: (get_channel() == 0 && get_subchannel() == 1)
+			? ((get_channel() & COMMON_SAT_CHANNEL_MASK_STEREO) == 1)
+			: ((get_channel() & COMMON_SAT_CHANNEL_MASK) == 0 && get_subchannel() == 1)
 		);
 	}
 #else
 	bool _common_sat() { return ((get_channel_reg(REG_MODE) & MODE_FLAG_COMMON_SAT) != 0) && !stereo_en(); }
-	bool common_sat_store() { return _common_sat() && get_channel() == 0 && get_subchannel() == 0; }
-	bool common_sat_add() { return _common_sat() && get_channel() == 0 && get_subchannel() == 1; }
+	bool common_sat_store() { return _common_sat() && (get_channel() & COMMON_SAT_CHANNEL_MASK) == 0 && get_subchannel() == 0; }
+	bool common_sat_add() { return _common_sat() && (get_channel() & COMMON_SAT_CHANNEL_MASK) == 0 && get_subchannel() == 1; }
 #endif
 	bool quant_mode_en() { return (get_channel_reg(REG_MODE) & (MODE_FLAG_OSC_SYNC_EN | MODE_FLAG_OSC_SYNC_SOFT)) == MODE_FLAG_OSC_SYNC_SOFT; }
 #ifdef USE_QUANTIZATION_LEVEL
 	int quant_level() { return (get_channel_reg(REG_MODE)>>MODE_BIT_QUANT0)&7; }
-	int quant_mask() { return (-1 << (OUT_RSHIFT - 1)) << quant_level(); }
+	int quant_mask() { return (-1 << (TERM_BITS - 8)) << quant_level(); }
 #else
 	int quant_mask() { return -1 << (BITS-1-4); }
 #endif
 	bool linear_noise_en() { return (cfg & CFG_FLAG_LINEAR_NOISE) != 0; }
 	int get_channel_period() { return get_channel_reg(REG_PERIOD) & ((1 << PERIOD_BITS) - 1); }
+	int get_dcounter_step() { return (cfg>>CFG_BIT_DETUNE_STEP0)&((1 << CFG_DETUNE_STEP_BITS)-1); }
 };
 
 #ifdef USE_ORION_WAVE
@@ -377,10 +394,10 @@ bool get_pwl_osc_en(int mode) { return (mode & MODE_FLAG_PWL_OSC) != 0; }
 bool get_orion_en(int mode) { return 0; }
 #endif
 
-int signed_wrap(int x) {
-	x += 1 << (BITS - 1);
-	x &= (1 << BITS) - 1;
-	x -= 1 << (BITS - 1);
+int signed_wrap(int x, int bits = BITS) {
+	x += 1 << (bits - 1);
+	x &= (1 << bits) - 1;
+	x -= 1 << (bits - 1);
 	return x;
 }
 
@@ -523,6 +540,9 @@ void model_oscillator(Model &m) {
 				bool zeros = ( (x & ((1<<10)-1) ) == 0);
 				lfsr_bit = bit10 ^ (bit8 | zeros); // include zero state
 			}
+#ifdef DEBUG_OSC
+				printf("lfsr_bit = %d\n", lfsr_bit);
+#endif
 			x = (x << 1) | lfsr_bit;
 			phase = (x & ((1<<BITS)-1)) << 1;
 			if (!skip && lfsr_18) m.lfsr_extra_bits = (x >> (BITS-1)) & 127;
@@ -790,9 +810,18 @@ void model_slope(Model &m) {
 #endif
 #endif
 
-	if (m.common_sat_store()) { // store result to out_acc instead
+#ifdef DEBUG_ADD_COMMON_SAT
+		printf("model_slope: common_sat_store = %d\n", m.common_sat_store());
+#endif
+	if (m.common_sat_store()) {
+#ifdef USE_TEMP_REGISTER
+		// store result to temp instead
+		m.temp = y;
+#else
+		// store result to out_acc instead
 		m.out_acc &= ((1 << OUT_ACC_FRAC_BITS) - 1);
 		m.out_acc |= y & (-1 << OUT_ACC_FRAC_BITS);
+#endif
 	} else {
 		m.acc = y;
 	}
@@ -801,12 +830,17 @@ void model_slope(Model &m) {
 }
 
 void model_add_common_sat(Model &m) {
-	int out_acc = m.out_acc;
-	out_acc &= -1 << OUT_ACC_FRAC_BITS;
-#ifdef DEBUG_ADD_COMMON_SAT
-	printf("add_common_sat:\tout_acc = 0x%x, out_acc_masked = 0x%x, acc = 0x%x\n", m.out_acc, out_acc, m.acc);
+#ifdef USE_TEMP_REGISTER
+	int stored_acc = m.temp;
+#else
+	int stored_acc = m.out_acc;
+	stored_acc &= -1 << OUT_ACC_FRAC_BITS;
 #endif
-	m.acc = sat(m.acc + out_acc);
+
+#ifdef DEBUG_ADD_COMMON_SAT
+	printf("add_common_sat:\tout_acc = 0x%x, stored_acc_masked = 0x%x, acc = 0x%x\n", m.out_acc, stored_acc, m.acc);
+#endif
+	m.acc = sat(m.acc + stored_acc);
 #ifdef DEBUG_ADD_COMMON_SAT
 	printf("add_common_sat:\tacc = 0x%x\n", m.acc);
 #endif
@@ -821,37 +855,90 @@ void model_add_common_sat(Model &m) {
 
 // Depends on channel, amp for channel, acc, out_acc. Special behavior for term_index == 0 (sigma-delta)
 void model_amp_clamp_out(Model &m) {
+	int n_amp = 2;
+	int n_clamp = 2;
+
 	int x = m.acc;
-	int amp = m.get_channel_reg(REG_AMP) << (BITS-2-6);
+	int amp = m.get_channel_reg(REG_AMP);
+#ifdef USE_EXT_AMP
+	if ((m.cfg & CFG_FLAG_EXT_AMP) != 0) {
+		n_amp = amp >> 6;
+		n_clamp = (m.get_channel_reg(REG_PERIOD) >> (PERIOD_BITS + PMODE_BIT_N_CLAMP0)) & 3;
+	}
+#endif
+
+	int delta_n_amp = n_amp - n_clamp;
+	amp = (amp & 63) << (BITS-2-6);
 
 #ifdef DEBUG_AMP_CLAMP
 	printf("initial:\tx = 0x%x, amp = 0x%x\n", x, amp);
 #endif
 
+	bool stereo_pos_out_on = true;
+	int stereo_factor = 2;
 	if (m.stereo_pos_en()) {
-		int factor = 2;
 		int stereo_pos = m.get_channel_stereo_pos();
 		if (m.get_subchannel() == 0) {
-			if ((stereo_pos&3) == 3) factor = 1;
-			else if (stereo_pos == 4) factor = 0;
+			if ((stereo_pos&3) == 3) stereo_factor = 1;
+			else if (stereo_pos == 4) stereo_factor = 0;
 		} else {
-			if ((stereo_pos&3) == 1) factor = 1;
-			else if (stereo_pos == 0) factor = 0;
+			if ((stereo_pos&3) == 1) stereo_factor = 1;
+			else if (stereo_pos == 0) stereo_factor = 0;
 		}
-		amp = (amp * factor) >> 1;
+#ifndef USE_EXT_AMP
+		amp = (amp * stereo_factor) >> 1;
+#endif
+		if (stereo_factor == 0) {
+			stereo_pos_out_on = false;
+#ifdef DEBUG_AMP_CLAMP
+			printf("stereo_pos_out_on = false\n");
+#endif
+		}
 	}
+#ifdef DEBUG_AMP_CLAMP
+	printf("after halve_amp:\tamp = 0x%x\n", amp);
+#endif
 
 	bool saturated_neg = false;
-	if (x >= 0 && x >  amp) x = amp;
-	if (x <  0 && x < -amp) { x = -amp; saturated_neg = true; }
+	if (delta_n_amp > 0) {
+		// aamp_sym
+		if (x >= 0 && x >  amp) {
+			x = (x + amp) >> 1;
+#ifdef DEBUG_AMP_CLAMP
+			printf("(x + amp) >> 1 = 0x%x\n", x);
+#endif
+		}
+		if (x <= 0 && x < -amp) {
+			x = (x - amp) >> 1;
+#ifdef DEBUG_AMP_CLAMP
+			printf("(x - amp) >> 1 = 0x%x\n", x & 0xffff);
+#endif
+		}
+	} else if (delta_n_amp == 0) {
+		// amp clamp
+		if (x >= 0 && x >  amp) x = amp;
+		if (x <  0 && x < -amp) { x = -amp; saturated_neg = true; }
+	} else {
+		x = 0;
+	}
 
 #ifdef DEBUG_AMP_CLAMP
 	printf("clamp:\tamp = 0x%x, x = 0x%x\n", amp, x);
 #endif
 
 	if (saturated_neg) x = -x; // amp is right shifted before negation, compensate
-	if (m.common_sat_add()) x >>= (OUT_RSHIFT-1);
-	else x >>= OUT_RSHIFT;
+
+	int rshift = OUT_RSHIFT;
+#ifdef USE_EXT_AMP
+	rshift -= (n_amp - 2);
+	rshift += (stereo_factor == 1);
+#endif
+	if (m.common_sat_add()) rshift -= 1;
+#ifdef DEBUG_AMP_CLAMP
+	printf("rshift = %d, saturated_neg = %d\n", rshift, saturated_neg);
+#endif
+	x >>= rshift;
+
 	if (saturated_neg) x = -x; // amp is right shifted before negation, compensate
 
 	int y = m.out_acc;
@@ -875,12 +962,12 @@ void model_amp_clamp_out(Model &m) {
 	printf("mask:\tx = 0x%x, y = 0x%x\n", x, y);
 #endif
 
-	y += x;
+	if (stereo_pos_out_on) y += x;
 #ifdef DEBUG_AMP_CLAMP
 	printf("add:\ty = 0x%x\n", y);
 #endif
 
-	m.out_acc = signed_wrap(y);
+	m.out_acc = signed_wrap(y, OUT_ACC_BITS);
 }
 
 // Depends on oct_counter (oct_enables, sweep_channel, sweep_index), value and sweep value for swept parameter
@@ -900,7 +987,8 @@ int model_sweep(Model &m) {
 	int sweep = 0;
 	switch (sweep_index) {
 		case REG_PERIOD: sweep = m.get_reg(sweep_channel, REG_SWEEP_PA) >> 8; break;
-		case REG_AMP: sweep = m.get_reg(sweep_channel, REG_SWEEP_PA) & 255; break;
+		//case REG_AMP: sweep = m.get_reg(sweep_channel, REG_SWEEP_PA) & 255; break;
+		case REG_AMP: sweep = m.get_reg(sweep_channel, REG_SWEEP_PA) & 0xffff; sweep = ((sweep&(1<<15))>>7) | (sweep&255); break;
 		case REG_SLOPE0: case REG_SLOPE1: sweep = m.get_reg(sweep_channel, REG_SWEEP_WS) & 255; break;
 		case REG_PWM_OFFSET: sweep = m.get_reg(sweep_channel, REG_SWEEP_WS) >> 8; break;
 	}
@@ -916,9 +1004,19 @@ int model_sweep(Model &m) {
 
 	int value = m.get_reg(sweep_channel, sweep_index);
 	value &= ((1 << PERIOD_BITS) - 1); // Don't sweep pmode bits. No other register has more sweepable bits than f_period.
+	if (sweep_index == REG_AMP && !(m.cfg & CFG_FLAG_EXT_AMP)) value &= 63; // n_amp bits read as zero for sweeps when ext_amp is off
 
 	if (sweep_index == REG_AMP) {
 		int amp_target = ((sweep >> 4)&7)*9;
+#ifdef USE_EXT_AMP
+		//if (m.cfg & CFG_FLAG_EXT_AMP) amp_target = (((sweep >> 4)&31)*33)>>2;
+		if (m.cfg & CFG_FLAG_EXT_AMP && (sweep>>4) >= 8) amp_target = (((sweep >> 4)&31)*8) + 7;
+#endif
+
+#ifdef DEBUG_SWEEPS
+		if (trace_countdown == 0) printf("amp_target = 0x%x, sweep_index = %d, sweep = 0x%x\n", amp_target, sweep_index, sweep);
+#endif
+
 		sign = (value > amp_target);
 		if (value == amp_target) enable = 0;
 	} else if (sweep_index == REG_SLOPE0 || sweep_index == REG_SLOPE1) {
@@ -938,7 +1036,7 @@ int model_sweep(Model &m) {
 		else m.set_reg(sweep_channel, sweep_index, value);
 	}
 
-	return reg_bits[sweep_index];
+	return sweep_index;
 }
 
 void write_cfg_to_rtl(int cfg) { write_reg_to_rtl(2, REG_OCT_COUNTER, cfg);}
@@ -1152,15 +1250,32 @@ bool run_step_tests() {
 #endif
 
 #ifdef TEST_AMP_OUT
+
+#ifdef USE_EXT_AMP
+	for (int ext_amp = 0; ext_amp <= 1; ext_amp++) {
+		printf("\nTesting amp clamp+output step, ext_amp = %d\n", ext_amp);
+		m.cfg = ext_amp ? CFG_FLAG_EXT_AMP : 0;
+		write_cfg_to_rtl(m.cfg);
+#else
+	int ext_amp = 0;
+	printf("\nTesting amp clamp+output step\n");
+#endif
+
 	ok = true;
 	num_ok = 0;
 	num_fail = 0;
 
 	// Depends on channel, amp for channel, acc, out_acc. Special behavior for term_index == 0 (sigma-delta)
 
-	printf("\nTesting amp clamp+output step\n");
+#ifdef USE_EXT_AMP
+	for (int n_clamp = 0; n_clamp < (ext_amp ? 4 : 1); n_clamp++) {
+		m.set_reg_both(0, REG_PERIOD, n_clamp << (PERIOD_BITS + PMODE_BIT_N_CLAMP0));
+#endif
+
 	m.term_index = 1;
-	for (int amp = 0; amp < 64; amp++) {
+	int amp_limit = ext_amp ? 256 : 64;
+	amp_limit = 64;
+	for (int amp = 0; amp < amp_limit; amp++) {
 		m.set_reg_both(0, REG_AMP, amp);
 
 		for (int acc = -1024; acc < 1024; acc++) {
@@ -1176,27 +1291,44 @@ bool run_step_tests() {
 			exec_step(m.term_index, STATE_OUT_ACC);
 			model_amp_clamp_out(m);
 
-			int result = read_core_reg_from_rtl(TST_ADDR_OUT_ACC) & ((1 << BITS) - 1);
-			int expected = m.out_acc & ((1 << BITS) - 1);
+			int result = read_core_reg_from_rtl(TST_ADDR_OUT_ACC) & ((1 << OUT_ACC_BITS) - 1);
+			int expected = m.out_acc & ((1 << OUT_ACC_BITS) - 1);
 
 			if (result != expected) {
 				//if (num_fail < 10) printf("ERROR: in = %d, result %d, expected = %d\n", acc, result, expected);
-				//if (num_fail < 100) printf("ERROR: amp = %d, in = %d, result %d, expected = %d\n", amp, acc, result, expected);
-				if (num_fail < 100) printf("ERROR: amp = %d, in = %d, result %d, expected = %d, pred = %d\n", amp, acc, result, expected, read_core_reg_from_rtl(TST_ADDR_PRED));
+				//if (num_fail < 100) printf("ERROR: amp = %d, in = %d, result = %d, expected = %d\n", amp, acc, result, expected);
+				if (num_fail < 100) printf("ERROR: amp = %d, in = %d, result = %d, expected = %d, pred = %d, original out_acc = %d, result delta = %d\n", amp, acc, result, expected, read_core_reg_from_rtl(TST_ADDR_PRED), out_acc, result - out_acc);
 				num_fail++;
 				ok = false;
 				break;
 			} else num_ok++;
 		}
 		if (!ok) {
+#ifdef USE_EXT_AMP
+			if (ext_amp) printf("tested with amp = %d = %d + 64*(%d)\n", amp, amp & 63, amp >> 6);
+			else
+#endif
 			printf("tested with amp = %d\n", amp);
 			break;
 		}
 	}
+
+#ifdef USE_EXT_AMP
+		// end for loop over n_clamp
+		if (!ok) {
+			printf("tested with n_clamp = %d\n", n_clamp);
+			break;
+		}
+	}
+#endif
+
 	printf("\nNumber of cases tested ok: %d\n", num_ok);
 	printf("Number of cases failed: %d\n\n", num_fail);
 	if (num_fail > 0) { printf("SOME CASES FAILED!\n"); all_ok = false; }
+#ifdef USE_EXT_AMP
+	} // end for loop over ext_amp
 #endif
+#endif // TEST_AMP_OUT
 
 #ifdef TEST_TRI_PWM_OFFSET
 
@@ -1252,22 +1384,38 @@ bool run_step_tests() {
 //	for (int sweep_index = 1; sweep_index <= REG_PWM_OFFSET; sweep_index++) {
 //	for (int sweep_index = 2; sweep_index <= REG_PWM_OFFSET; sweep_index++) {
 //	for (int sweep_index = 4; sweep_index <= REG_PWM_OFFSET; sweep_index++) {
+
+#ifdef USE_EXT_AMP
+		int ext_amp_limit = sweep_index == REG_AMP ? 2 : 1;
+		for (int ext_amp = 0; ext_amp < ext_amp_limit; ext_amp++) {
+			printf("sweep_index = %d, ext_amp = %d\n", sweep_index, ext_amp);
+
+			m.cfg = ext_amp ? CFG_FLAG_EXT_AMP : 0;
+			write_cfg_to_rtl(m.cfg);
+
+			int nbits = reg_bits[sweep_index];
+			if (sweep_index == REG_AMP && !ext_amp) nbits = 6;
+#else
 		printf("sweep_index = %d\n", sweep_index);
 		int nbits = reg_bits[sweep_index];
+#endif
 
 		m.oct_counter = pre_sweep[sweep_index] << LOG2_NUM_CHANNELS;
 		write_core_reg_to_rtl(TST_ADDR_OCT_COUNTER, m.oct_counter);
 
 		// Test the case rate = 1.
 		// The random tests should be enough to test that the other rates turn on/off updates as expected?
-		for (int sweep = 1; sweep < (1 << sweep_bits[sweep_index]); sweep += 16) {
+		int sweep_limit = 1 << sweep_bits[sweep_index];
+		if (sweep_index == REG_AMP && !ext_amp) sweep_limit = 1 << 7;
+		for (int sweep = 1; sweep < sweep_limit; sweep += 16) {
 			//printf("sweep = 0x%x\n", sweep);
 			int sweep_pa = 0;
 			int sweep_ws = 0;
 
 			switch (sweep_index) {
 				case REG_PERIOD: sweep_pa = sweep << 8; break;
-				case REG_AMP: sweep_pa = sweep; break;
+				//case REG_AMP: sweep_pa = sweep; break;
+				case REG_AMP: sweep_pa = (sweep&255) | ((sweep>>8)<<15); break;
 				case REG_SLOPE0: case REG_SLOPE1: sweep_ws = sweep; break;
 				case REG_PWM_OFFSET: sweep_ws = sweep << 8; break;
 			}
@@ -1303,7 +1451,8 @@ bool run_step_tests() {
 				}
 
 				if (result != expected) {
-					if (num_fail < 10) printf("ERROR: in = %d, result %d, expected = %d\n", value, result, expected);
+					if (num_fail < 10) printf("ERROR: in = %d, result = %d, expected = %d\n", value, result, expected);
+					printf("mask = %d, sweep_pa = 0x%x\n", mask, sweep_pa);
 					num_fail++;
 					ok = false;
 					break;
@@ -1319,7 +1468,6 @@ bool run_step_tests() {
 				if (num_fail < 10) printf("ERROR: num_changed = %d, expected = %d\n", num_changed, num_changed_expected);
 				num_fail++;
 				ok = false;
-				break;
 			}
 			if (!ok) {
 				printf("tested with sweep = %d\n", sweep);
@@ -1327,6 +1475,11 @@ bool run_step_tests() {
 			}
 		}
 		if (!ok) break;
+
+#ifdef USE_EXT_AMP
+			} // for ext_amp
+		if (!ok) break;
+#endif
 	}
 	m.set_reg_both(0, REG_SWEEP_PA, 0);
 	m.set_reg_both(0, REG_SWEEP_WS, 0);
@@ -1576,15 +1729,21 @@ int rand_bits(int nbits) {
 
 void randomize(Model &m, int horizon) {
 	m.acc = rand_bits(BITS+1);
-	m.out_acc = rand_bits(BITS);
+	m.out_acc = rand_bits(OUT_ACC_BITS);
 	m.pred = rand_bits(1);
 	m.part = rand_bits(1);
 	m.lfsr_extra_bits = rand_bits(7);
 	m.last_osc_wrapped = rand_bits(1);
 	//m.cfg = rand_bits(3); // random stereo, CFG_FLAG_QUANTIZATION_FIX
+#ifdef USE_EXT_AMP
+	m.cfg = rand_bits(14); // random ext amp, stereo, CFG_FLAG_QUANTIZATION_FIX, CFG_FLAG_LINEAR_NOISE
+#else
 	m.cfg = rand_bits(13); // random stereo, CFG_FLAG_QUANTIZATION_FIX, CFG_FLAG_LINEAR_NOISE
-	m.cfg &= ~(((1 << CFG_DETUNE_STEP_BITS)-1) << CFG_BIT_DETUNE_STEP0);
-	m.cfg |= 256 << CFG_BIT_DETUNE_STEP0;
+#endif
+	//m.cfg &= ~(((1 << CFG_DETUNE_STEP_BITS)-1) << CFG_BIT_DETUNE_STEP0);
+	//m.cfg |= 256 << CFG_BIT_DETUNE_STEP0;
+	if ((m.cfg & CFG_FLAG_STEREO_EN)==0) m.cfg &= ~CFG_FLAG_STEREO_POS_EN; // don't test stereo position when stereo is off
+
 	m.detune_counter = rand_bits(32);
 
 	//m.oct_counter = rand_bits(24);
@@ -1628,6 +1787,11 @@ void randomize(Model &m, int horizon) {
 			if (reg == REG_MODE && ((data&MODE_FLAG_3X)!=0)) data &= ~MODE_FLAG_DETUNE_FIFTH;
 #endif
 
+#ifdef DONT_TEST_AMP_SWEEPS
+			if (reg == REG_SWEEP_PA) data &= ~15; // set amp rate = 0
+#endif
+			if (reg == REG_SWEEP_PA && !(m.cfg & CFG_FLAG_EXT_AMP)) data &= ~0x8080;
+
 			m.set_reg(channel, reg, data);
 		}
 
@@ -1644,7 +1808,7 @@ void check_match(const Model &m, bool &ok, const char *position, int nbits = BIT
 		printf("%s: Mismatch in acc, model: 0x%x, RTL: 0x%x\n", position, acc, (top->acc_out & mask));
 		ok = false;
 	}
-	mask = (1 << BITS) - 1;
+	mask = (1 << OUT_ACC_BITS) - 1;
 	//int out_acc = (m.out_acc & (-1 << OUT_ACC_FRAC_BITS)) & mask;
 	int out_acc = m.out_acc & mask;
 	if (out_acc != top->out_acc_out) {
@@ -1656,6 +1820,12 @@ void check_match(const Model &m, bool &ok, const char *position, int nbits = BIT
 		printf("%s: Mismatch in last_osc_wrapped, model: %d, RTL: %d\n", position, m.last_osc_wrapped, top->last_osc_wrapped);
 		ok = false;
 	}
+
+	if (m.lfsr_extra_bits != top->lfsr_extra_bits_out) {
+		printf("%s: Mismatch in lfsr_extra_bits, model: %d, RTL: %d\n", position, m.lfsr_extra_bits, top->lfsr_extra_bits_out);
+		ok = false;
+	}
+
 	check_match_counter++;
 }
 
@@ -1687,11 +1857,11 @@ bool run_sequence_test(int num_samples, int horizon) {
 
 	int num_samples_ok = 0;
 #ifdef DEBUG_PRINTS
-	printf("\n");
+	if (trace_countdown == 0) printf("\n");
 #endif
 	for (int sample_index = 0; sample_index < num_samples; sample_index++) {
 #ifdef DEBUG_PRINTS
-		printf("sample_index = %d, check_match_counter = %d, oct_counter = 0x%x\n", sample_index, check_match_counter, m.oct_counter);
+		if (trace_countdown == 0) printf("sample_index = %d, check_match_counter = %d, oct_counter = 0x%x\n", sample_index, check_match_counter, m.oct_counter);
 #endif
 		//printf("phases[0] = 0x%x\n", m.get_reg(0, REG_PHASE));
 		// TODO: set state and term_index in the RTL? They are initialized to zero at reset.
@@ -1705,15 +1875,16 @@ bool run_sequence_test(int num_samples, int horizon) {
 				term_index = ((term_i & 3) << 1) | ((term_i & 4) >> 2);
 			} else term_index = term_i;
 
-#ifdef DEBUG_PRINTS
-			printf("term_index = %d\n", term_index);
-#endif
 			m.term_index = term_index; // TODO: keep updated!
+#ifdef DEBUG_PRINTS
+			//printf("term_index = %d\n", term_index);
+			if (trace_countdown == 0) printf("term_index = %d, stereo_en = %d, mode = 0x%x\n", term_index, stereo_en, m.get_channel_reg(REG_MODE));
+#endif
 
 			int old_phase = m.get_channel_reg(REG_PHASE);
 			if ((term_index & 1) == 0) {
 #ifdef DEBUG_PRINTS
-				printf("model_oscillator\n");
+				if (trace_countdown == 0) printf("model_oscillator\n");
 #endif
 				timestep(); // STATE_CMP_REV_PHASE
 				timestep(); // STATE_UPDATE_PHASE
@@ -1722,7 +1893,7 @@ bool run_sequence_test(int num_samples, int horizon) {
 				check_match(m, all_ok, "oscillator    ");
 			}
 #ifdef DEBUG_PRINTS
-			printf("model_detune\n");
+			if (trace_countdown == 0) printf("model_detune\n");
 #endif
 			timestep(); // STATE_DETUNE
 			model_detune(m, old_phase);
@@ -1756,12 +1927,16 @@ bool run_sequence_test(int num_samples, int horizon) {
 			}
 		}
 		for (int i = 0; i < 4; i++) timestep();
-		int nbits = model_sweep(m);
+		int sweep_index = model_sweep(m);
+		int nbits = reg_bits[sweep_index];
+#ifdef DONT_TEST_AMP_SWEEPS
+		if (sweep_index != 1)
+#endif
 		check_match(m, all_ok, "sweep         ", nbits);
 		for (int i = 0; i < 4; i++) timestep();
 		m.acc = top->acc_out; // Read back current acc update to account for bits in acc that we ignored
 		m.oct_counter++;
-		m.detune_counter += 256;
+		m.detune_counter += m.get_dcounter_step();
 
 		if (all_ok) num_samples_ok = sample_index+1;
 
@@ -1849,7 +2024,10 @@ int main(int argc, char** argv) {
 	all_ok &= run_step_tests();
 	//all_ok &= run_sequence_test(256, 32);
 	all_ok &= run_sequence_tests();
-	if (!all_ok) printf("\n\nSOME TESTS FAILED!\n\n");
+	if (!all_ok) {
+		printf("\n\nSOME TESTS FAILED!\n\n");
+		printf("timestep_counter = %d\n\n", timestep_counter);
+	}
 
 #ifdef TRACE_ON
 	m_trace->close();
