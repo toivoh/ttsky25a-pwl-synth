@@ -18,8 +18,8 @@ WAVEFORM_PWL_OSC = 2
 WAVEFORM_ORION = 3
 
 OSC_SYNC_OFF = 0
-OSC_SYNC_4_BIT = 1
-OSC_SYNC_HARD = 2
+OSC_SYNC_4_BIT = 2
+OSC_SYNC_HARD = 1
 OSC_SYNC_SOFT = 3
 
 CFG_STEREO_EN = 1
@@ -42,53 +42,54 @@ curr_sweep_pa = [0]*4
 curr_sweep_ws = [0]*4
 curr_cfg = 0
 
-## Register access for peripheral version:
-#def raw_reg_write(address, data):
-#	machine.mem16[BASE_ADDRESS + (address&63)] = data
-#
-#def raw_reg_read(address):
-#	return machine.mem16[BASE_ADDRESS + (address&63)]
+# Register access for peripheral version:
+
+def raw_reg_write(address, data):
+	machine.mem16[BASE_ADDRESS + (address&63)] = data
+
+def raw_reg_read(address):
+	return machine.mem16[BASE_ADDRESS + (address&63)]
 
 # Register access for deluxe version:
 
-READ_SEL_HIGH = 16
-CMD_READ = 8
-CMD_WRITE = 4
-CMD_DATA_HIGH = 2
-CMD_DATA_LOW = 1
-
-READ_WAITING = 32
-
-def raw_reg_write(addr, value):
-	tt.input_byte = value & 0xff
-	tt.bidir_byte = CMD_DATA_LOW
-	# should wait for 3 cycles here, assume we don't have to
-
-	tt.input_byte = (value >> 8) & 0xff
-	tt.bidir_byte = CMD_DATA_HIGH
-	# should wait for 3 cycles here, assume we don't have to
-
-	tt.input_byte = addr
-	tt.bidir_byte = CMD_WRITE
-	# should wait for 3 cycles here, assume we don't have to
-	# should wait for 4 cycles here for the write to take effect, assume we don't have to
-
-def raw_reg_read(addr):
-	tt.input_byte = addr
-	tt.bidir_byte = CMD_READ
-	# should wait for 4 cycles here, assume we don't have to
-
-	wait_counter = 0
-	while (tt.bidir_byte & READ_WAITING) != 0:
-		wait_counter += 1
-		assert wait_counter < 70
-
-	data = tt.output_byte
-	tt.bidir_byte = READ_SEL_HIGH
-	# should wait for 1 cycle here, assume we don't have to
-	data |= tt.bidir_byte << 8
-
-	return data
+#READ_SEL_HIGH = 16
+#CMD_READ = 8
+#CMD_WRITE = 4
+#CMD_DATA_HIGH = 2
+#CMD_DATA_LOW = 1
+#
+#READ_WAITING = 32
+#
+#def raw_reg_write(addr, value):
+#	tt.input_byte = value & 0xff
+#	tt.bidir_byte = CMD_DATA_LOW
+#	# should wait for 3 cycles here, assume we don't have to
+#
+#	tt.input_byte = (value >> 8) & 0xff
+#	tt.bidir_byte = CMD_DATA_HIGH
+#	# should wait for 3 cycles here, assume we don't have to
+#
+#	tt.input_byte = addr
+#	tt.bidir_byte = CMD_WRITE
+#	# should wait for 3 cycles here, assume we don't have to
+#	# should wait for 4 cycles here for the write to take effect, assume we don't have to
+#
+#def raw_reg_read(addr):
+#	tt.input_byte = addr
+#	tt.bidir_byte = CMD_READ
+#	# should wait for 4 cycles here, assume we don't have to
+#
+#	wait_counter = 0
+#	while (tt.bidir_byte & READ_WAITING) != 0:
+#		wait_counter += 1
+#		assert wait_counter < 70
+#
+#	data = tt.output_byte
+#	tt.bidir_byte = READ_SEL_HIGH
+#	# should wait for 1 cycle here, assume we don't have to
+#	data |= tt.bidir_byte << 8
+#
+#	return data
 
 
 def reg_write(channel, reg, data):
