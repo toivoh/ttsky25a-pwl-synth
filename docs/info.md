@@ -507,6 +507,72 @@ The calculations for the default signal path can be described according to the f
 	y = clamp(y, -amp_s, amp_s)
 	# y = output waveform, -1 <= y <= 1
 
+#### Extended amplitude mode (BOAT version)
+
+In the BOAT version, you can set `ext_amp_en` in the `cfg` register to enable extended amplitude mode.
+Extended amplitude mode allows
+
+- Varying the amplitude of waveforms with much less distortion than simple clamping
+- Quieter channels with preserved output resolution
+- A more natural, exponential-like falloff of amplitude over time
+- Up to double the amplitude per channel (if some channels use more amplitude, others must use less to avoid overflow)
+
+It is recommended to set `ext_amp_en` if you know that you will be using the BOAT version.
+The only reason that it's not on by default is that the behavior is not fully backwards compatible with previous versions.
+
+Four additional bits are used to control the amplitude:
+
+- `amp` is widened from 6 to 8 bits. Let `n_amp = amp[7:6]` be the two top bits of `amp`.
+- `n_clamp` (2 bits) in `f_period` - recommended to set to zero by default.
+
+When `ext_amp_en=0`, the amplitude for each channel is equal to `amp`. All channels can play at max amplitude at the same time.
+
+<a name="amplitude_vs_amp"></a>
+When `ext_amp_en=1`, the amplitude for each channel is controlled by `amp` and `n_clamp` according to
+
+![max amplitude depending on amp and n_clamp](ext-amp-max-amp.png)
+
+The amplitude starts at zero when `amp=0`, starts rising at `amp = 64*n_clamp`, and then rises gradually as `amp` increases to 255 (with slope doubling after every 64 steps).
+
+The amplitudes for the four channels should sum up to 1024 or less to avoid overflow.
+The simplest way to achieve this is to give each channel a fourth of the total amplitude, by limiting each to `amp <= 192`.
+Sometimes, it can be useful to give a channel some extra amplitude, which works as long as the total amplitude stays below 1024.
+
+Different methods are used to apply `amp` to the waveform depending on `n_amp = amp[7:6]` and `n_clamp`:
+
+- If `n_amp > n_clamp`, approximate multiplication is used. This creates much less distorsion than amplitude clamping.
+- If `n_amp == n_clamp`, amplitude clamping is used.
+- If `n_amp < n_clamp`, the waveform is set to zero.
+
+It is recommended to set `n_clamp=0` by default, to maximize the use of approximate multiplication.
+
+Amplitude clamping is the same method that is used when `ext_amp_en=0`.
+When `amp` decreases by 64 (starting from a whole multiple of 64), the waveform is reduced from unclamped to amplitude zero.
+Here is an example of amplitude clamping with decreasing `amp` from 63 to 0 applied to a triangle wave: (when `ext_amp_en=0` or `n_clamp=0`)
+
+![triangle with amplitude clamping example](amp-clamp-triangle.png)
+
+When using approximate multiplication, reducing `amp` by 64 (starting from a whole multiple of 64) halves the amplitude while keeping the waveform the same (the waveform varies a bit when `amp` goes through the intermediate values, which adds a bit of color).
+Here is an example of approximate multiplication with descreasing `amp` from 192 to 64 applied to a triangle wave (with `n_clamp=0`)
+
+![triangle with approximate multiplication example](ext-amp-triangle.png)
+
+The amplitude is halved, and then halved again, each time with the waveform starting and ending as a triangle wave, with modest distorsion in between.
+
+The action of amplitude clamping and approximate multiplication on the incoming waveform value is illustrated below:
+
+![amp effect with amplitude clamping and approximate multiplication](amp-curves.png)
+
+The left figure shows amplitude clamping. At full scale, there is no clamping, and the input value is preserved (diagonal line).
+As `amp` is reduced, values with absolute value > `amp` are clamped. After a reduction of `amp` by 64, the amplitude is zero.
+
+The right figure shows approximate multiplication. Here, the output value is the average of the input value and the output from amplitude clamping by `amp[5:0]`.
+After a reduction of `amp` by 64, the waveform has been halved.
+
+One drawback with approximate multplication is that preserving the waveform at reduced amplitude requires greater output resolution.
+The BOAT version increases output resolution from 10 to 12 bits to allow going down from `amp=192` to `amp=64` scale the waveform height down to 1/4 (with `n_clamp=0`). 
+Amplitude clampling is then used to bring the waveform height down to zero without need for additional output resolution.
+
 <a name="detuning"></a>
 ### Detuning
 
@@ -600,7 +666,8 @@ The maximum rate must be specified using `rate=1`. For `f_period`, the next lowe
 **The sweep rate in steps per sample is the same in the BOAT version as in the others, but since it is normally clocked half as fast, sweep rates will also be half as fast.**
 
 Most sweep parameters specify a sign: `0 = increase, 1 = decrease`. The parameter will sweep until the sweep is stopped by changing the sweep value, or the parameter is at its extreme value.
-The amplitude sweep parameter includes a 3 bit `target` value instead, where the 6 bit target amplitude is given by `target_amplitude = {target, target} = 9*target`.
+The amplitude sweep parameter includes a 3 bit `target` value instead, where the 6 bit target amplitude is given by `amp_target = {target, target} = 9*target`.
+**When `ext_amp_en` is set, `sweep_pa` contains a 5 bit target value instead, see below.**
 The amplitude will sweep up or down until it reaches the target amplitude and then stay.
 
 The rising and falling slope values `slope_r` and `slope_f` share a common sweep value, with an additional 2 bit `dir` value that specifies how to apply the sweep:
@@ -611,6 +678,37 @@ The rising and falling slope values `slope_r` and `slope_f` share a common sweep
 | 2'b01 | Sweep `slope_r` only                                                      |
 | 2'b10 | Sweep `slope_f` only                                                      |
 | 2'b00 | Sweep both slopes in opposite directions, flipping the sign for `slope_f` |
+
+#### Sweeping `amp` when `ext_amp_en` is set (BOAT version)
+
+When `ext_amp_en` is set, the range of `amp` increases from 6 to 8 bits, and the target value increases from 3 to 5 bits.
+The target for `amp` is now calculated from the 5 bit `target` value according to
+
+	if (target[4:3] == 0) amp_target = {target, target[2:0]}; // as before
+	else                  amp_target = {target, 3'b111}; // fill up with ones
+
+If you want to silence a channel by sweeping down `amp`, be sure to set `target < 8*n_clamp` (except for `n_clamp=0`, where `target = 0` is enough.
+
+The increased range of `amp` is very useful better amplitude control, but it also means that it takes longer to sweep the amplitude from off to full on when starting a note. The amplitude previously reached at `amp=63` (which is the max when `ext_amp_en=0`) is not reached at `amp=191`.
+Since the BOAT version is clocked half as fast as the other versions, it takes 6 times longer for the BOAT version to sweep `amp` from 0 to 192 than it takes to sweep amp from 0 to 63 in the other versions. This could lead to an audibly less snappy attack.
+
+One way to reduce rise time is temporarily raise `n_clamp` when sweeping up `amp` to start a note.
+As can be seen in the [Extended amplitude mode](#amplitude_vs_amp) section, raising `n_clamp` causes the output waveform to stay at zero for higher `amp` values.
+Ideally, you can achieve a fast note turn-time to `amp = 64*n + 63` (n = 1, 2, or 3) by the procedure:
+
+- Set `n_clamp = n`
+- Set `amp = 64*n - 1`
+- Sweep to `amp = 64*n + 63`
+- Set `n_clamp = 0` or whichever value <= `n` that was desired.
+
+This exploits the fact that you can go from no amplitude to unclamped waveform in just 64 `amp` steps when `n_clamp` is set up for amplitude clamping.
+When reaching the unclamped state, `n_clamp` can be reduced without noticeable effect on the amplitude or waveform.
+
+When using `ext_amp_en=1`, you might also want to the sweep rate of `amp` to half when amplitude clamping is active compared to when approximate multiplication is.
+As an example, triangle waves are affected most by waveform distorsion when `amp` is changed.
+Sweeping `amp` for a triangle wave produces a detuning effect, which is twice as pronounced in the amplitude clamping case compared to approximate multiplication.
+
+The effect is less pronounced for other waveforms, but the same rule should work well. It also makes the amplitude decay create an even better approximate of an exponential.
 
 <a name="additional_functions"></a>
 ## Additional synth functions
@@ -862,6 +960,15 @@ When the amplitude is reduced, the spectra will start to differ between the two 
 Another way to handle the case when `octave + slope_exp < 3` is to turn on 4 bit mode.
 This will further reduce `n` by 3, causing the stairsteps to be 8 times bigger and longer, whichs starts to fill in the harmonics between the fundamental and the high frequencies, making the stairstep artifacts less objectionable.
 *In the deluxe/BOAT version, the quantization level can be varied from keeping 7 bits to keeping a single bit using the `quantization_level` field in the `mode` register. This provides additional options for playing with the size of the stairsteps for low notes.*
+
+#### Low frequency notes in the BOAT version
+
+Output resolution is increased from 10 to 12 bits in the BOAT version, which helps to make slopes smoother for low frequency notes.
+Each sub-channel now has 9 bits of output resolution (or even up to 10 bits if using twice the amplitude).
+
+The added output resolution is needed when `ext_amp_en=1`, especially when `n_clamp` is zero.
+But if it's ok to use a higher `n_clamp` value, the note can be lowered by `n_clamp` octaves before reaching the same limit of slope resolution.
+The tradeoff is of course that the waveform slopes will not be rising as slowly when the amplitude is reduced, creating more waveform distorsion.
 
 <a name="oct_counter"></a>
 ### The `counter` and `dcounter` registers
