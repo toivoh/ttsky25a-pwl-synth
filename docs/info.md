@@ -50,7 +50,7 @@ Features:
 - Additional waveforms:
 	- Noise (*includes linearly interpolated noise in the deluxe/BOAT versions*)
 	- Orion Wave (a generalized version of the background sound in the [Orion Iron Ion](https://youtu.be/VCQJCVPyYjU?si=IOiYqYaK5zWj8HPi) demo)
-- Volume per channel, with sweep rate and target value (**with enhanced dynamic range in BOAT version**)
+- Volume per channel, with sweep rate and target value (**with enhanced dynamic range in the BOAT version**)
 - Frequency sweep per channel
 - Option to quantize each channel to 4 bits / *1 - 7 bits* (can, e g, approximate the NES triangle wave).
 - Hard/soft oscillator sync
@@ -60,10 +60,10 @@ Features:
 	- Frequency multipliers: Options to multiply the oscillator frequencies for the two sub-channels with different multipliers
 		(1x or 3x for first sub-channel, 1x / 2x / 4x / 8x for second) to produce octaves or thirds with a single channel
 	- In stereo position mode, can output one sub channel left and one right (stereo voice), or mix both in both
-- Common saturation function for channel 0: (**for all mono channels and every other stereo channel in BOAT version**)
+- Common saturation function for channel 0: (**for all mono channels and every other stereo channel in the BOAT version**)
 	- In mono mode: Creates distortion between the two sub-channels (useful, e g, with `(3x, 2x)` and `(3x, 4x)` frequency multipliers for power chords)
 	- In stereo mode: Creates distortion between channels 0 and 1
-- 10 bit / **12 bit** PWM output, formed by adding 7 bit outputs (**possibly shifted 1 step left to two steps right**) from the 8 sub-channels
+- 10 bit / **12 bit** PWM output, formed by adding 7 bit / **9-10 bit** outputs from the 8 sub-channels
 - Designed to reduce / avoid quantization artifacts from limited PWM output resolution
 	- Piecewise linear oscillator mode more or less eliminates quantization artifacts (and gives some color change)
 
@@ -81,7 +81,7 @@ Features:
 	- [Config register fields](#cfg_fields)
 	- [Register differences between channels](#channel_differences)
 - [IO pins](#io_pins)
-- [A note about BOAT version and clocking](#boat_clocking)
+- [A note about the BOAT version and clocking](#boat_clocking)
 - [Basic synth functions](#basic_functions)
 	- [Setting the note frequency](#note_freq)
 	- [Waveform shaping](#wf_shaping)
@@ -345,14 +345,14 @@ When a write command is registered, the address is stored into the address regis
 `read_sel_in` control a multiplexer that chooses which half of the read data that is output to `data_out`.
 
 <a name="boat_clocking"></a>
-## A note about BOAT version and clocking
+## A note about the BOAT version and clocking
 
-The synth was designed to be clocked at 64 MHz, which is the recommendation for the original and deluxe versions.
+The synth was originally designed to be clocked at 64 MHz, which is the recommendation for the original and deluxe versions.
 The BOAT version uses a slower process node, and the design was adapted to be clocked at 32 MHz instead, half as fast.
-This would make everything half as fast, and lower pitches by one octave.
+This would make everything half as fast and lower pitches by one octave, but some adaptations have been made.
 In the BOAT version, clocked at 32 MHz (compared to the other versions clocked at 64 MHz)
 - the sample rate is halved from 1 MHz to 500 kHz,
-- note pitches are halved except in noise mode, if not using the setting the added `double_pitch` bit (see "Setting the note frequency" below),
+- note pitches are halved except in noise mode, and when setting the added `double_pitch` bit (see "Setting the note frequency" below),
 - parameter sweeps are half as fast,
 - delta frequency from detuning is unchanged (unless setting `double_pitch`, which doubles it).
 
@@ -402,17 +402,17 @@ At `fs = 1 MHz`, the range for the noise sampling frequency goes from 488 Hz to 
 #### BOAT version
 
 The BOAT version is designed be clocked at 32 MHz, half of the other versions. This halves the sampling frequency to `fs = 500 kHz`, lowering all notes by one octave.
-To compensate, the `double_pitch` bit has been added to the `f_period` register, which doubles the pitch of when set, by multiplying the phase by 2 before using it.
-This brings the note frequency range to rougly 15 - 3900 Hz (at the max clock frequency of 32 MHz).
+To compensate, the `double_pitch` bit has been added to the `f_period` register, which doubles the pitch of a note when set, by multiplying the phase by 2 before using it.
+This brings the note frequency range to roughly 8 - 3900 Hz (at the max clock frequency of 32 MHz).
 
 The `double_pitch` bit was added to be able to reach the highest octave even when the synth is clocked half as fast as before.
-Using it may introduce weak harmonics of the original, non-doubled, pitch into the waveform, so it is recommended to only use it when needed to reach the highest octave, or when the added pitch resolution is needed (since setting `period_exp` to 1 or 0 reduces the pitch resolution by 1 or 2 bits, respectively).
+Using it may introduce weak harmonics of the original, non-doubled, pitch into the waveform, so it is recommended to use it only when needed to reach the highest octave, or when the added pitch resolution is needed (setting `period_exp` to 1 or 0 reduces the pitch resolution by 1 or 2 bits, respectively).
 
 When the PWL oscillator mode is enabled (`waveform = 2`), setting `double_pitch` also reduces the symmetry of the waveform, which can introduce even harmonics into waveforms that were expected to contain odd harmonics only. PWL oscillator mode is mostly intended for low pitches, so it shouldn't be hard to avoid enabling it at the same time as `double_pitch` (unless you specifically want the effect of enabling them together).
 
 Things are simpler in noise mode:
 The noise frequencies produced by the BOAT version clocked at 32 MHz are the same as those produced by the other versions clocked 64 MHz.
-There is no need to use `double_pitch` in noise mode (and it has no effect).
+`double_pitch` should be kept off in noise mode.
 
 <a name="wf_shaping"></a>
 ### Waveform shaping
