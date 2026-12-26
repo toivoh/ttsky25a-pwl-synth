@@ -201,7 +201,7 @@ The layout of the mode registers is
 | 11             | 10:9       | 8     | 7            | 6:4                 | 3     |        2:0   |
 |----------------|------------|-------|--------------|---------------------|-------|--------------|
 | `detune_frac`  | `osc_sync` | `wf1` | `common_sat` | `freq_mults`        | `wf0` | `detune_exp` |
-|                |            |       |              | / `stereo_pos`      |       |              |
+|                |            |       |              | = `stereo_pos`      |       |              |
 
 *The deluxe/BOAT version has some additional mode register bits:*
 

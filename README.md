@@ -18,7 +18,7 @@ The synth exists in three versions:
 
 The `main` branch of this repo contains the peripheral version, which is also in https://github.com/TinyTapeout/ttsky25a-tinyQV/tree/main/src/user_peripherals/pwl_synth and https://github.com/TinyTapeout/ttsky25a-tinyQVb/tree/main/src/user_peripherals/pwl_synth.
 The `deluxe` branch of this repo contains the deluxe version.
-The `gf180` branch of this repo contains the BOAT version.
+The `gf180` branch of this repo contains the BOAT version, which is also in https://github.com/MichaelBell/ttboat26-tinyQV.
 
 Features:
 
@@ -32,7 +32,7 @@ Features:
 - Additional waveforms:
 	- Noise (*includes linearly interpolated noise in the deluxe/BOAT versions*)
 	- Orion Wave (a generalized version of the background sound in the [Orion Iron Ion](https://youtu.be/VCQJCVPyYjU?si=IOiYqYaK5zWj8HPi) demo)
-- Volume per channel, with sweep rate and target value (**with enhanced dynamic range in BOAT version**)
+- Volume per channel, with sweep rate and target value (**with enhanced dynamic range in the BOAT version**)
 - Frequency sweep per channel
 - Option to quantize each channel to 4 bits / *1 - 7 bits* (can, e g, approximate the NES triangle wave).
 - Hard/soft oscillator sync
@@ -42,10 +42,10 @@ Features:
 	- Frequency multipliers: Options to multiply the oscillator frequencies for the two sub-channels with different multipliers
 		(1x or 3x for first sub-channel, 1x / 2x / 4x / 8x for second) to produce octaves or thirds with a single channel
 	- In stereo position mode, can output one sub channel left and one right (stereo voice), or mix both in both
-- Common saturation function for channel 0: (**for all mono channels and every other stereo channel in BOAT version**)
+- Common saturation function for channel 0: (**for all mono channels and every other stereo channel in the BOAT version**)
 	- In mono mode: Creates distortion between the two sub-channels (useful, e g, with `(3x, 2x)` and `(3x, 4x)` frequency multipliers for power chords)
 	- In stereo mode: Creates distortion between channels 0 and 1
-- 10 bit / **12 bit** PWM output, formed by adding 7 bit outputs (**possibly shifted 1 step left to two steps right**) from the 8 sub-channels
+- 10 bit / **12 bit** PWM output, formed by adding 7 bit / **9-10 bit** outputs from the 8 sub-channels
 - Designed to reduce / avoid quantization artifacts from limited PWM output resolution
 	- Piecewise linear oscillator mode more or less eliminates quantization artifacts (and gives some color change)
 
