@@ -23,6 +23,8 @@ Author: Toivo Henningsson
 | [TTSKY25a](https://tinytapeout.com/chips/ttsky25a/) | [Berzerk](https://tinytapeout.com/chips/ttsky25a/tt_um_tt_tinyQVb)    |  8 |
 | [TTBOAT26](https://tinytapeout.com/chips/ttboat26/) | [TinyQV for TTBOAT26](https://github.com/MichaelBell/ttboat26-tinyQV) |  5 |
 
+The deluxe version doesn't have a peripheral index, since it is a stand-alone design, not a TinyQV peripheral.
+
 <a name="overview"></a>
 ## Overview
 
@@ -180,7 +182,7 @@ The synth operates in a loop, computing a new sample every clock 64 cycles. Read
 
 <a name="period_fields"></a>
 ### Period register fields
-The layouts of the `f_period` registers is
+The layout of the `f_period` registers is
 
 |        12:10 |        9:0 |
 |--------------|------------|
@@ -235,7 +237,7 @@ The sweep registers are laid out according to
 | `sweep_ws`     | `pwm_offset`:     | `pwm_offset`:      | X | slopes:     | slopes:      | slopes:      |
 |                | sign              | rate               |   | `dir`       | sign         | rate         |
 
-**In the BOAT version, the `sweep_pa` register is extended with two additional amplitude target bits in `sweep_pa[15]` and `sweep_pa[7]`:`**
+**In the BOAT version, the `sweep_pa` register is extended with two additional amplitude target bits in `sweep_pa[15]` and `sweep_pa[7]`:**
 
 | register       | bits: 15    | 14:13 |              12 |             11:8 |            7:4 |         3:0 |
 |----------------|-------------|-------|-----------------|------------------|----------------|-------------|
@@ -275,7 +277,7 @@ The 4 channels work mostly the same, but some functionalities are only available
 
 If a function is unsupported for a given channel, the channel behaves as if the corresponding mode bits are zero.
 *The `osc_sync` and `detune_frac` functions are supported for all channels in the deluxe/BOAT version.*
-**Additionally, in the BOAT version, the `common_sat` function is supported for all channels in mono mode, and all odd channels in stereo mode.**
+**Additionally, in the BOAT version, the `common_sat` function is supported for all channels in mono mode, and channels 0 and 2 in stereo mode.**
 
 - The channels use two different kinds of noise generators:
 	- Channels 0 and 3 use an 18 bit LFSR, producing a noise sequence that takes much longer to repeat than for the 11 bit LFSRs used by channels 1 and 2
@@ -349,10 +351,10 @@ When a write command is registered, the address is stored into the address regis
 
 The synth was originally designed to be clocked at 64 MHz, which is the recommendation for the original and deluxe versions.
 The BOAT version uses a slower process node, and the design was adapted to be clocked at 32 MHz instead, half as fast.
-This would make everything half as fast and lower pitches by one octave, but some adaptations have been made.
+This would reduce the speed of everything to half and lower pitches by one octave, but some adaptations have been made to compensate for this.
 In the BOAT version, clocked at 32 MHz (compared to the other versions clocked at 64 MHz)
 - the sample rate is halved from 1 MHz to 500 kHz,
-- note pitches are halved except in noise mode, and when setting the added `double_pitch` bit (see "Setting the note frequency" below),
+- note pitches are halved except in noise mode and when setting the added `double_pitch` bit (see "Setting the note frequency" below),
 - parameter sweeps are half as fast,
 - delta frequency from detuning is unchanged (unless setting `double_pitch`, which doubles it).
 
@@ -399,16 +401,16 @@ which gives a noise sampling period of 8 to 2047 samples.
 At `fs = 1 MHz`, the range for the noise sampling frequency goes from 488 Hz to 125 kHz.
 *In linear noise mode (`lin_noise_en = 1`), the noise frequency is one octave lower, with a sampling period from 16 to 4094 samples, or a frequency range from 244 Hz to 62.5 kHz at `fs = 1 MHz`.*
 
-#### BOAT version
+#### Note frequency in the BOAT version
 
 The BOAT version is designed be clocked at 32 MHz, half of the other versions. This halves the sampling frequency to `fs = 500 kHz`, lowering all notes by one octave.
-To compensate, the `double_pitch` bit has been added to the `f_period` register, which doubles the pitch of a note when set, by multiplying the phase by 2 before using it.
+To compensate, the `double_pitch` bit has been added to the `f_period` register, which doubles the pitch of a note when set, by multiplying the phase by 2 before using it (applied at the same point as `freq_mults`).
 This brings the note frequency range to roughly 8 - 3900 Hz (at the max clock frequency of 32 MHz).
 
 The `double_pitch` bit was added to be able to reach the highest octave even when the synth is clocked half as fast as before.
-Using it may introduce weak harmonics of the original, non-doubled, pitch into the waveform, so it is recommended to use it only when needed to reach the highest octave, or when the added pitch resolution is needed (setting `period_exp` to 1 or 0 reduces the pitch resolution by 1 or 2 bits, respectively).
+Using it may introduce weak harmonics of the original, non-doubled, pitch into the waveform, so it is recommended to use it only when needed to reach the highest octave, or when the added pitch resolution is needed (the two highest octave settings of `period_exp` have 1 and 2 bits lower pitch resolution, respectively).
 
-When the PWL oscillator mode is enabled (`waveform = 2`), setting `double_pitch` also reduces the symmetry of the waveform, which can introduce even harmonics into waveforms that were expected to contain odd harmonics only. PWL oscillator mode is mostly intended for low pitches, so it shouldn't be hard to avoid enabling it at the same time as `double_pitch` (unless you specifically want the effect of enabling them together).
+When the PWL oscillator mode is enabled (`waveform = 2`), setting `double_pitch` also reduces the symmetry of the waveform, which can introduce even harmonics into waveforms that were expected to contain only odd harmonics. PWL oscillator mode is mostly intended for low pitches, so it shouldn't be too hard to avoid enabling it at the same time as `double_pitch` (unless you specifically want the effect of enabling them together).
 
 Things are simpler in noise mode:
 The noise frequencies produced by the BOAT version clocked at 32 MHz are the same as those produced by the other versions clocked 64 MHz.
@@ -428,7 +430,7 @@ The positions of the switches indicate the default signal flow, which can be des
 
 - The source for both sub-channels is the same sawtooth oscillator controlled by `f_period` (can also be used as a noise source)
 - The detune oscillator can be used to pull the two sub-channel's frequencies apart slightly - this is the main difference between the sub-channels
-- (The phase value / sawtooth wave can be multiplied by an integer. This is where `freq_mults` and `double_pitch` are applied)
+- (The phase value / sawtooth wave can be multiplied by an integer. This is where `freq_mults` and `double_pitch` are applied.)
 - The phase value / sawtooth wave is converted into a triangle wave
 	- The `pwm_offset` parameter can be used to offset the triangle wave, which will increase the duty cyle of the output signal
 - The slope step can increase the slope of the the signal, with separate control of the rising and falling slopes using the  `slope_r` and `slope_f` parameters
@@ -523,7 +525,7 @@ The only reason that it's not on by default is that the behavior is not fully ba
 Four additional bits are used to control the amplitude:
 
 - `amp` is widened from 6 to 8 bits. Let `n_amp = amp[7:6]` be the two top bits of `amp`.
-- `n_clamp` (2 bits) in `f_period` - recommended to set to zero by default.
+- `n_clamp` (2 bits) in `f_period` - recommended to set to zero by default. (A value of 2 gives behavior very similar to the old behavior with `ext_amp_en=0`.)
 
 When `ext_amp_en=0`, the amplitude for each channel is equal to `amp`. All channels can play at max amplitude at the same time.
 
@@ -532,11 +534,11 @@ When `ext_amp_en=1`, the amplitude for each channel is controlled by `amp` and `
 
 ![max amplitude depending on amp and n_clamp](ext-amp-max-amp.png)
 
-The amplitude starts at zero when `amp=0`, starts rising at `amp = 64*n_clamp`, and then rises gradually as `amp` increases to 255 (with slope doubling after every 64 steps).
+The amplitude starts at zero when `amp=0`, starts rising at `amp = 64*n_clamp`, and then rises gradually as `amp` increases to 255 (with slope doubling after 128 steps, and then every 64 steps).
 
 The amplitudes for the four channels should sum up to 1024 or less to avoid overflow.
-The simplest way to achieve this is to give each channel a fourth of the total amplitude, by limiting each to `amp <= 192`.
-Sometimes, it can be useful to give a channel some extra amplitude, which works as long as the total amplitude stays below 1024.
+The simplest way to achieve this is to give each channel a fourth of the total amplitude by limiting each to `amp <= 192`,
+but sometimes it can be useful to give a channel some extra amplitude, e g, for bass sounds.
 
 Different methods are used to apply `amp` to the waveform depending on `n_amp = amp[7:6]` and `n_clamp`:
 
@@ -546,31 +548,31 @@ Different methods are used to apply `amp` to the waveform depending on `n_amp = 
 
 It is recommended to set `n_clamp=0` by default, to maximize the use of approximate multiplication.
 
-Amplitude clamping is the same method that is used when `ext_amp_en=0`.
-When `amp` decreases by 64 (starting from a whole multiple of 64), the waveform is reduced from unclamped to amplitude zero.
+Amplitude clamping is the same method that is used when `ext_amp_en=0`, clamping to the low 6 bits `amp[5:0]`.
+When `amp[5:0]` decreases from 63 to 0, the waveform is reduced from basically unclamped to amplitude zero.
 Here is an example of amplitude clamping with decreasing `amp` from 63 to 0 applied to a triangle wave: (when `ext_amp_en=0` or `n_clamp=0`)
 
 ![triangle with amplitude clamping example](amp-clamp-triangle.png)
 
-When using approximate multiplication, reducing `amp` by 64 (starting from a whole multiple of 64) halves the amplitude while keeping the waveform the same (the waveform varies a bit when `amp` goes through the intermediate values, which adds a bit of color).
-Here is an example of approximate multiplication with descreasing `amp` from 192 to 64 applied to a triangle wave (with `n_clamp=0`)
+When using approximate multiplication, reducing `amp` by 64 (starting from a whole multiple of 64) instead halves the amplitude while keeping the waveform the same at the start and the end (it varies a bit when `amp` goes through the intermediate values, which adds a bit of color).
+Here is an example of approximate multiplication with descreasing `amp` from 192 to 64 applied to a triangle wave: (with `n_clamp=0`)
 
 ![triangle with approximate multiplication example](ext-amp-triangle.png)
 
-The amplitude is halved, and then halved again, each time with the waveform starting and ending as a triangle wave, with modest distorsion in between.
+The amplitude is halved, and then halved again, each time with the waveform starting and ending as a triangle wave, and modest distorsion in between.
 
-The action of amplitude clamping and approximate multiplication on the incoming waveform value is illustrated below:
+The action of amplitude clamping and approximate multiplication on each incoming waveform value is illustrated below:
 
 ![amp effect with amplitude clamping and approximate multiplication](amp-curves.png)
 
-The left figure shows amplitude clamping. At full scale, there is no clamping, and the input value is preserved (diagonal line).
-As `amp` is reduced, values with absolute value > `amp` are clamped. After a reduction of `amp` by 64, the amplitude is zero.
+The curves to the left show amplitude clamping. At full scale, there is basically no clamping, and the input value is preserved (diagonal line).
+As `amp` is reduced, values with absolute value > `amp[5:0]` are clamped. After a reduction of `amp` by 63, the amplitude is zero.
 
-The right figure shows approximate multiplication. Here, the output value is the average of the input value and the output from amplitude clamping by `amp[5:0]`.
+The curves to the right show approximate multiplication. Here, the output value is the average of the input value and the output from amplitude clamping by `amp[5:0]`, shifted left or right based on `n_amp`.
 After a reduction of `amp` by 64, the waveform has been halved.
 
 One drawback with approximate multplication is that preserving the waveform at reduced amplitude requires greater output resolution.
-The BOAT version increases output resolution from 10 to 12 bits to allow going down from `amp=192` to `amp=64` scale the waveform height down to 1/4 (with `n_clamp=0`). 
+The BOAT version increases output resolution from 10 to 12 bits to allow going down from `amp=192` to `amp=64` to scale the waveform height down to 1/4 (with `n_clamp=0`). 
 Amplitude clampling is then used to bring the waveform height down to zero without need for additional output resolution.
 
 <a name="detuning"></a>
@@ -599,8 +601,8 @@ The relative delta frequency (relative to the note frequency) is
 	  = 2^(detune_exp - octave) * (1024 + mantissa) * 2^-19
 	  = 2^-8 * (1024 + mantissa)/2048 * 2^(detune_exp - octave)
 
-**(doubled in the BOAT version, unless raising `octave` by one to compensate).**
-Setting `detune_exp = octave` **(`detune_exp = octave-1`) in the BOAT version)** gives a relative delta frequency of `2^-9` to `2^-8`, depending on `mantissa`, or 3.4 to 6.7 cents difference in pitch between the two sub-channels, which shouldn't be excessive. At least the double (e g, `detune_exp = min(7, octave + 1)` in the non-BOAT versions) should be useful as well. Lower detuning values can be used if less detuning is desired.
+**(doubled in the BOAT version, but if you raise `octave` by one to get the same pitch as in the other versions, the result is the same).**
+Setting `detune_exp = octave` **(`detune_exp = octave-1` in the BOAT version)** gives a relative delta frequency of `2^-9` to `2^-8`, depending on `mantissa`, or 3.4 to 6.7 cents difference in pitch between the two sub-channels, which shouldn't be excessive. At least the double (e g, `detune_exp = min(7, octave + 1)` in the non-BOAT versions) should be useful as well. Lower detuning values can be used if less detuning is desired.
 
 The effect of the `freq_mults` field on detuning is described further in the corresponding section below.
 The general effect is that if it is turned on, no detuning is applied through sub-channel 0, halving the delta frequency so that `detune_exp` should be increased by one to achieve the same effect. The fundamental frequency is also changed, but in some cases the detuning is scaled to compensate.
@@ -621,7 +623,7 @@ This allows tweaking the beat frequency:*
 
 The beat frequency is also proportional to the sampling frequency `fs`, and thus to the clock frequency.
 
-**Setting `double_pitch` effectively doubles the delta frequency, since it is applied after detuning.**
+**Note: Setting `double_pitch` effectively doubles the delta frequency, since it is applied after detuning.**
 
 <a name="noise"></a>
 ### Noise
@@ -687,26 +689,27 @@ The target for `amp` is now calculated from the 5 bit `target` value according t
 	if (target[4:3] == 0) amp_target = {target, target[2:0]}; // as before
 	else                  amp_target = {target, 3'b111}; // fill up with ones
 
-If you want to silence a channel by sweeping down `amp`, be sure to set `target < 8*n_clamp` (except for `n_clamp=0`, where `target = 0` is enough.
+If you want to silence a channel by sweeping down `amp`, be sure to set `target < 8*n_clamp` (except for `n_clamp=0`, where `target = 0` is enough).
 
-The increased range of `amp` is very useful better amplitude control, but it also means that it takes longer to sweep the amplitude from off to full on when starting a note. The amplitude previously reached at `amp=63` (which is the max when `ext_amp_en=0`) is not reached at `amp=191`.
-Since the BOAT version is clocked half as fast as the other versions, it takes 6 times longer for the BOAT version to sweep `amp` from 0 to 192 than it takes to sweep amp from 0 to 63 in the other versions. This could lead to an audibly less snappy attack.
+The increased range of `amp` is very useful for better amplitude control, but it also means that it takes longer to sweep the amplitude from off to full on when starting a note. The amplitude previously reached at `amp=63` (which is the max when `ext_amp_en=0`) is not reached until `amp=191`.
+Since the BOAT version is clocked half as fast as the other versions, it takes 6 times longer for the BOAT version to sweep `amp` from 0 to 192 than it takes to sweep `amp` from 0 to 63 in the other versions. This could lead to an audibly less snappy attack.
 
-One way to reduce rise time is temporarily raise `n_clamp` when sweeping up `amp` to start a note.
+One way to reduce rise time is to temporarily raise `n_clamp` when sweeping up `amp` to start a note.
 As can be seen in the [Extended amplitude mode](#amplitude_vs_amp) section, raising `n_clamp` causes the output waveform to stay at zero for higher `amp` values.
-Ideally, you can achieve a fast note turn-time to `amp = 64*n + 63` (n = 1, 2, or 3) by the procedure:
+You can go from zero amplitude to `amp = 64*n + 63` (n = 1, 2, or 3) in just 64 `amp` steps by the procedure:
 
 - Set `n_clamp = n`
-- Set `amp = 64*n - 1`
+- Set `amp = 64*n - 1` (amplitude is still zero)
 - Sweep to `amp = 64*n + 63`
-- Set `n_clamp = 0` or whichever value <= `n` that was desired.
+- Set `n_clamp = 0` or whichever value `<= n` that was desired.
 
 This exploits the fact that you can go from no amplitude to unclamped waveform in just 64 `amp` steps when `n_clamp` is set up for amplitude clamping.
 When reaching the unclamped state, `n_clamp` can be reduced without noticeable effect on the amplitude or waveform.
+If the target amplitude is not `amp = 64*n + 63`, you will have to keep sweeping up to reach it.
 
-When using `ext_amp_en=1`, you might also want to the sweep rate of `amp` to half when amplitude clamping is active compared to when approximate multiplication is.
+When using `ext_amp_en=1`, you might also want to reduce the sweep rate of `amp` to half when amplitude clamping is active compared to when approximate multiplication is used.
 As an example, triangle waves are affected most by waveform distorsion when `amp` is changed.
-Sweeping `amp` for a triangle wave produces a detuning effect, which is twice as pronounced in the amplitude clamping case compared to approximate multiplication.
+Sweeping `amp` for a triangle wave produces a detuning effect, which is twice as pronounced in the amplitude clamping case compared to approximate multiplication. Halving the `amp` sweep rate when amplitude clamping is reach creates a better continuity in the sound.
 
 The effect is less pronounced for other waveforms, but the same rule should work well. It also makes the amplitude decay create an even better approximate of an exponential.
 
@@ -766,12 +769,12 @@ Since detuning is applied to sub-channel 1 before the frequency multiplier, the 
 
 ![Signal flow changes when common_sat = 1](PWOrionSynth-voice-deluxe-common_sat.png)
 
-When `common_sat = 1`, instead of applying amplitude clamping individually, the outputs of the two sub-channels for the affected channel are added together and saturated before contributing to the output. The signal is also multiplied by 2, since it replaces the output of two sub-channels.
+When `common_sat = 1`, instead of applying amplitude clamping individually, the outputs of the two sub-channels of the affected channel are added together and saturated before contributing to the output. The signal is also multiplied by 2, since it replaces the output of two sub-channels.
 In stereo mode, the same operation is applied separately within the two sub-channels but between the channel that `common_sat` is set for and the next channel, e g between channels 0 and 1.
 
 This effect creates distortion between the combined signals. It is probably most useful when the frequency ratio between the two signals is close to (but not exactly) a simple integer ratio.
 In the mono case, this ratio can be achieved with `freq_mults` plus detuning.
-In the stereo case, the frequency ratio is of course controlled by setting frequencies for channels 0 and 1 individually. Detuning is still useful to make the left and right outputs differ, but will not affect the frequency ratio in the distortion effect.
+In the stereo case, the frequency ratio is of course controlled by setting frequencies for, e g, channels 0 and 1 individually. Detuning is still useful to make the left and right outputs differ, but will not affect the frequency ratio in the distortion effect.
 
 <a name="4bit_mode"></a>
 ### 4 bit mode
@@ -963,12 +966,9 @@ This will further reduce `n` by 3, causing the stairsteps to be 8 times bigger a
 
 #### Low frequency notes in the BOAT version
 
-Output resolution is increased from 10 to 12 bits in the BOAT version, which helps to make slopes smoother for low frequency notes.
-Each sub-channel now has 9 bits of output resolution (or even up to 10 bits if using twice the amplitude).
-
-The added output resolution is needed when `ext_amp_en=1`, especially when `n_clamp` is zero.
-But if it's ok to use a higher `n_clamp` value, the note can be lowered by `n_clamp` octaves before reaching the same limit of slope resolution.
-The tradeoff is of course that the waveform slopes will not be rising as slowly when the amplitude is reduced, creating more waveform distorsion.
+Output resolution is increased from 10 to 12 bits in the BOAT version. The two extra bits were added to avoid losing output resolution when `ext_amp_en=1`, especially with `n_clamp=0`, which can scale down output waveforms by 1/4.
+But if it's ok to use a higher `n_clamp` value, the note can be lowered by `n_clamp` octaves before reaching the same limit of slope resolution as described above.
+The tradeoff is of course that the waveform slopes will not be rising as slowly when the amplitude is reduced, creating more waveform distorsion than with lower `n_clamp` values.
 
 <a name="oct_counter"></a>
 ### The `counter` and `dcounter` registers
@@ -1468,4 +1468,4 @@ Other effects can be achieved by increasing one slope while decreasing the other
 This project needs something that can convert the PWM output into an audio signal, such as Mike's audio Pmod (https://github.com/MichaelBell/tt-audio-pmod). Make sure to configure the system to output the synth's `pwm_out` signal on the appropriate pin (`uo_out[7]` for Mike's audio Pmod).
 *For the deluxe version, the PWM output goes to the bidirectional port instead, `uio_out[7:6] = {pwm_out_r, pwm_out_l}`.*
 
-For stereo output, both `pwm_out_l` and `pwm_out_r` must be converted into audio signals, and used as the left and right channels respectively. I don't know of any existing Pmod that does this, but it's pretty easy to do on a breadboard. **The important thing is to use a resistive divider to reduce the 3.3 V output signals to < 1 V. Feeding a 3.3 V signal directly into an audio input might damage it!**. A capacitor per output channel could be added for low pass filtering.
+For stereo output, both `pwm_out_l` and `pwm_out_r` must be converted into audio signals, and used as the left and right channels respectively. I don't know of any existing Pmod that does this, but it's pretty easy to do on a breadboard. **The important thing is to use a resistive divider to reduce the 3.3 V output signals to < 1 V. Feeding a 3.3 V signal directly into an audio input might damage it!** A capacitor per output channel could be added for low pass filtering.
