@@ -17,7 +17,13 @@ You can also include images in this folder and reference them in the markdown. E
 
 Author: Toivo Henningsson
 
-Peripheral index: 33
+| Chip                                                | TinyQV instance                                         | Peripheral index |
+|-----------------------------------------------------|-----------------------------------------------------------------------|----|
+| [TTSKY25a](https://tinytapeout.com/chips/ttsky25a/) | [Asteroids](https://tinytapeout.com/chips/ttsky25a/tt_um_tt_tinyQV)   | 33 |
+| [TTSKY25a](https://tinytapeout.com/chips/ttsky25a/) | [Berzerk](https://tinytapeout.com/chips/ttsky25a/tt_um_tt_tinyQVb)    |  8 |
+| [TTBOAT26](https://tinytapeout.com/chips/ttboat26/) | [TinyQV for TTBOAT26](https://github.com/MichaelBell/ttboat26-tinyQV) |  5 |
+
+The deluxe version doesn't have a peripheral index, since it is a stand-alone design, not a TinyQV peripheral.
 
 <a name="overview"></a>
 ## Overview
@@ -25,25 +31,28 @@ Peripheral index: 33
 PiecewiseOrionSynth is a 4 channel synth that can create a superset of classic chiptune waveforms as well as some synthier sounds.
 The synth uses mostly piecewise linear waveforms, and builds on many of the ideas of my Tiny Tapeout demo Orion Iron Ion (https://youtu.be/VCQJCVPyYjU) (it can more or less reproduce all of the sounds used in the demo, along with many others).
 
-The synth exists in two versions:
+The synth exists in three versions:
 
 - The peripheral version, as a TinyQV peripheral, participating in the Tiny Tapeout Crowd Sourced RISC-V competition (https://tinytapeout.com/competitions/risc-v-peripheral/)
 - The deluxe version, as a standalone design with some additional features that didn't make it into the peripheral version due to space and time constraints.
-  *Text that describes features unique to the deluxe version is marked in italics, unless they are in a dedicated section.*
+  *Text that describes features unique to the deluxe (and BOAT) version is marked in italics, unless it is in a dedicated section or it is explicitly mentioned.*
+- The BOAT version, as a TinyQV peripheral, builds upon the deluxe version with a few more features.
+  Made for the TTBOAT26 chip https://tinytapeout.com/chips/ttboat26/ using the GF180 process node, it is built to be clocked half as fast as the other versions, and includes some adaptations to handle this.
+  **Text that describes features unique to the BOAT version is marked in bold, unless it is in a dedicated section or it is explicitly mentioned.**
 
 Features:
 
 - 4 channels
 - 8 octaves: frequency range ~15 Hz to 3.9 kHz at 64 MHz clock frequency
-- 1 MHz sample rate at 64 MHz clock frequency
+- 1 MHz sample rate at 64 MHz clock frequency / **500 kHz sample rate at 32 MHz**
 - Waveforms include square / pulse / triangle / sawtooth-like waveforms
 	- 3 parameters per channel that can be used to morph between these and other waveforms
 	- Sweep rates for all parameters
 	- Waveform slope can be varied to produce a similar effect as varying the cutoff frequency of a lowpass filter, changing the brightness of the sound
 - Additional waveforms:
-	- Noise (*includes linearly interpolated noise in the deluxe version*)
+	- Noise (*includes linearly interpolated noise in the deluxe/BOAT versions*)
 	- Orion Wave (a generalized version of the background sound in the [Orion Iron Ion](https://youtu.be/VCQJCVPyYjU?si=IOiYqYaK5zWj8HPi) demo)
-- Volume per channel, with sweep rate and target value
+- Volume per channel, with sweep rate and target value (**with enhanced dynamic range in the BOAT version**)
 - Frequency sweep per channel
 - Option to quantize each channel to 4 bits / *1 - 7 bits* (can, e g, approximate the NES triangle wave).
 - Hard/soft oscillator sync
@@ -53,10 +62,10 @@ Features:
 	- Frequency multipliers: Options to multiply the oscillator frequencies for the two sub-channels with different multipliers
 		(1x or 3x for first sub-channel, 1x / 2x / 4x / 8x for second) to produce octaves or thirds with a single channel
 	- In stereo position mode, can output one sub channel left and one right (stereo voice), or mix both in both
-- Common saturation function for channel 0:
+- Common saturation function for channel 0: (**for all mono channels and every other stereo channel in the BOAT version**)
 	- In mono mode: Creates distortion between the two sub-channels (useful, e g, with `(3x, 2x)` and `(3x, 4x)` frequency multipliers for power chords)
 	- In stereo mode: Creates distortion between channels 0 and 1
-- 10 bit PWM output, formed by adding 7 bit outputs from the 8 sub-channels
+- 10 bit / **12 bit** PWM output, formed by adding 7 bit / **9-10 bit** outputs from the 8 sub-channels
 - Designed to reduce / avoid quantization artifacts from limited PWM output resolution
 	- Piecewise linear oscillator mode more or less eliminates quantization artifacts (and gives some color change)
 
@@ -68,11 +77,13 @@ Features:
 - [Overview](#overview)
 - [Table of contents](#toc)
 - [Register map](#regmap)
+	- [Period register fields](#period_fields)
 	- [Mode register fields](#mode_fields)
 	- [Sweep register fields](#sweep_fields)
 	- [Config register fields](#cfg_fields)
 	- [Register differences between channels](#channel_differences)
 - [IO pins](#io_pins)
+- [A note about the BOAT version and clocking](#boat_clocking)
 - [Basic synth functions](#basic_functions)
 	- [Setting the note frequency](#note_freq)
 	- [Waveform shaping](#wf_shaping)
@@ -102,7 +113,7 @@ Features:
 	- [PWM output](#pwm_output)
 	- [Stereo output](#stereo_output)
 	- [Avoiding race conditions between internal and external register writes](#write_collision)
-	- [*Linear noise interpolation (deluxe version)*](#lin_noise)
+	- [*Linear noise interpolation (deluxe/BOAT version)*](#lin_noise)
 	- [Space saving hacks that depend on peripheral interface specifics](#space_hacks)
 - [Tests used in development](#dev_tests)
 - [How to test](#how_to_test)
@@ -113,55 +124,55 @@ Features:
 
 All of the four channels have the same register layout, starting at offsets that are multiples of 16. There are also a few global registers (listed last):
 
-| Address | Name             | Access | Description                     | Channel | Bit width |
-|---------|------------------|--------|---------------------------------|---------|-----------|
-| 0x00    | `f_period[0]`    | RW     | Period                          |       0 | 13        |
-| 0x01    | `phase[0]`       | RW     | Phase                           |       0 | 12        |
-| 0x02    | `amp[0]`         | RW     | Amplitude                       |       0 |  6        |
-| 0x04    | `slope_r[0]`     | RW     | Rising slope                    |       0 |  8        |
-| 0x06    | `slope_f[0]`     | RW     | Falling slope                   |       0 |  8        |
-| 0x08    | `pwm_offset[0]`  | RW     | PWM offset                      |       0 |  8        |
-| 0x0a    | `mode[0]`        | W      | Mode                            |       0 | 12 / *16* |
-| 0x0c    | `sweep_pa[0]`    | W      | Sweep for period, amplitude     |       0 | 13        |
-| 0x0e    | `sweep_ws[0]`    | W      | Sweep for PWM offset, slope     |       0 | 13        |
-|         |                  |        |                                 |         |           |
-| 0x10    | `f_period[1]`    | RW     | Period                          |       1 | 13        |
-| 0x11    | `phase[1]`       | RW     | Phase                           |       1 | 12        |
-| 0x12    | `amp[1]`         | RW     | Amplitude                       |       1 |  6        |
-| 0x14    | `slope_r[1]`     | RW     | Rising slope                    |       1 |  8        |
-| 0x16    | `slope_f[1]`     | RW     | Falling slope                   |       1 |  8        |
-| 0x18    | `pwm_offset[1]`  | RW     | PWM offset                      |       1 |  8        |
-| 0x1a    | `mode[1]`        | W      | Mode                            |       1 | 12        |
-| 0x1c    | `sweep_pa[1]`    | W      | Sweep for period, amplitude     |       1 | 13        |
-| 0x1e    | `sweep_ws[1]`    | W      | Sweep for PWM offset, slope     |       1 | 13        |
-|         |                  |        |                                 |         |           |
-| 0x20    | `f_period[2]`    | RW     | Period                          |       2 | 13        |
-| 0x21    | `phase[2]`       | RW     | Phase                           |       2 | 12        |
-| 0x22    | `amp[2]`         | RW     | Amplitude                       |       2 |  6        |
-| 0x24    | `slope_r[2]`     | RW     | Rising slope                    |       2 |  8        |
-| 0x26    | `slope_f[2]`     | RW     | Falling slope                   |       2 |  8        |
-| 0x28    | `pwm_offset[2]`  | RW     | PWM offset                      |       2 |  8        |
-| 0x2a    | `mode[2]`        | W      | Mode                            |       2 | 12        |
-| 0x2c    | `sweep_pa[2]`    | W      | Sweep for period, amplitude     |       2 | 13        |
-| 0x2e    | `sweep_ws[2]`    | W      | Sweep for PWM offset, slope     |       2 | 13        |
-|         |                  |        |                                 |         |           |
-| 0x30    | `f_period[3]`    | RW     | Period                          |       3 | 13        |
-| 0x31    | `phase[3]`       | RW     | Phase                           |       3 | 12        |
-| 0x32    | `amp[3]`         | RW     | Amplitude                       |       3 |  6        |
-| 0x34    | `slope_r[3]`     | RW     | Rising slope                    |       3 |  8        |
-| 0x36    | `slope_f[3]`     | RW     | Falling slope                   |       3 |  8        |
-| 0x38    | `pwm_offset[3]`  | RW     | PWM offset                      |       3 |  8        |
-| 0x3a    | `mode[3]`        | W      | Mode                            |       3 | 12        |
-| 0x3c    | `sweep_pa[3]`    | W      | Sweep for period, amplitude     |       3 | 13        |
-| 0x3e    | `sweep_ws[3]`    | W      | Sweep for PWM offset, slope     |       3 | 13        |
-|         |                  |        |                                 |         |           |
-| 0x03    | `counter[11:0]`  | RW     | Sample counter, lower half      |       - | 12        |
-| 0x13    | `counter[23:12]` | RW     | Sample counter, upper half      |       - | 12        |
-| 0x23    | `cfg`            | W      | Global configuration            |       - |  2 / *13* |
-|*0x05*   | `dcounter[15:0]` | RW     | *Detune counter, lower half*    |       - | *16*      |
-|*0x15*   | `dcounter[31:16]`| RW     | *Detune counter, upper half*    |       - | *16*      |
+| Address | Name             | Access | Description                     | Channel | Bit width   |
+|---------|------------------|--------|---------------------------------|---------|-------------|
+| 0x00    | `f_period[0]`    | RW     | Period                          |       0 | 13 / **16** |
+| 0x01    | `phase[0]`       | RW     | Phase                           |       0 | 12          |
+| 0x02    | `amp[0]`         | RW     | Amplitude                       |       0 |  6 / **8**  |
+| 0x04    | `slope_r[0]`     | RW     | Rising slope                    |       0 |  8          |
+| 0x06    | `slope_f[0]`     | RW     | Falling slope                   |       0 |  8          |
+| 0x08    | `pwm_offset[0]`  | RW     | PWM offset                      |       0 |  8          |
+| 0x0a    | `mode[0]`        | W      | Mode                            |       0 | 12 / *16*   |
+| 0x0c    | `sweep_pa[0]`    | W      | Sweep for period, amplitude     |       0 | 13 / **16** |
+| 0x0e    | `sweep_ws[0]`    | W      | Sweep for PWM offset, slope     |       0 | 13          |
+|         |                  |        |                                 |         |             |
+| 0x10    | `f_period[1]`    | RW     | Period                          |       1 | 13 / **16** |
+| 0x11    | `phase[1]`       | RW     | Phase                           |       1 | 12          |
+| 0x12    | `amp[1]`         | RW     | Amplitude                       |       1 |  6 / **8**  |
+| 0x14    | `slope_r[1]`     | RW     | Rising slope                    |       1 |  8          |
+| 0x16    | `slope_f[1]`     | RW     | Falling slope                   |       1 |  8          |
+| 0x18    | `pwm_offset[1]`  | RW     | PWM offset                      |       1 |  8          |
+| 0x1a    | `mode[1]`        | W      | Mode                            |       1 | 12 / *16*   |
+| 0x1c    | `sweep_pa[1]`    | W      | Sweep for period, amplitude     |       1 | 13 / **16** |
+| 0x1e    | `sweep_ws[1]`    | W      | Sweep for PWM offset, slope     |       1 | 13          |
+|         |                  |        |                                 |         |             |
+| 0x20    | `f_period[2]`    | RW     | Period                          |       2 | 13 / **16** |
+| 0x21    | `phase[2]`       | RW     | Phase                           |       2 | 12          |
+| 0x22    | `amp[2]`         | RW     | Amplitude                       |       2 |  6 / **8**  |
+| 0x24    | `slope_r[2]`     | RW     | Rising slope                    |       2 |  8          |
+| 0x26    | `slope_f[2]`     | RW     | Falling slope                   |       2 |  8          |
+| 0x28    | `pwm_offset[2]`  | RW     | PWM offset                      |       2 |  8          |
+| 0x2a    | `mode[2]`        | W      | Mode                            |       2 | 12 / *16*   |
+| 0x2c    | `sweep_pa[2]`    | W      | Sweep for period, amplitude     |       2 | 13 / **16** |
+| 0x2e    | `sweep_ws[2]`    | W      | Sweep for PWM offset, slope     |       2 | 13          |
+|         |                  |        |                                 |         |             |
+| 0x30    | `f_period[3]`    | RW     | Period                          |       3 | 13 / **16** |
+| 0x31    | `phase[3]`       | RW     | Phase                           |       3 | 12          |
+| 0x32    | `amp[3]`         | RW     | Amplitude                       |       3 |  6 / **8**  |
+| 0x34    | `slope_r[3]`     | RW     | Rising slope                    |       3 |  8          |
+| 0x36    | `slope_f[3]`     | RW     | Falling slope                   |       3 |  8          |
+| 0x38    | `pwm_offset[3]`  | RW     | PWM offset                      |       3 |  8          |
+| 0x3a    | `mode[3]`        | W      | Mode                            |       3 | 12 / *16*   |
+| 0x3c    | `sweep_pa[3]`    | W      | Sweep for period, amplitude     |       3 | 13 / **16** |
+| 0x3e    | `sweep_ws[3]`    | W      | Sweep for PWM offset, slope     |       3 | 13          |
+|         |                  |        |                                 |         |             |
+| 0x03    | `counter[11:0]`  | RW     | Sample counter, lower half      |       - | 12          |
+| 0x13    | `counter[23:12]` | RW     | Sample counter, upper half      |       - | 12          |
+| 0x23    | `cfg`            | W      | Global configuration            |       - |  2 / *13* / **14** |
+|*0x05*   | `dcounter[15:0]` | RW     | *Detune counter, lower half*    |       - | *16*        |
+|*0x15*   | `dcounter[31:16]`| RW     | *Detune counter, upper half*    |       - | *16*        |
 
-- All registers have zero initial values, *except `cfg`, which starts at 0x800 in the deluxe version.*
+- All registers have zero initial values, *except `cfg`, which starts at 0x800 in the deluxe/BOAT versions.*
 - All sizes of reads and writes (8/16/32 bits) are recognized by the synth, but will only access the register at the specified address.
 	- 32 bit writes discard the upper 16 bits, while 32 bit reads return zeros in the upper 16 bits.
 	- Avoid using 8 bit writes on registers that are bigger than 8 bits: the whole register will be written, but the values written to bits 8 and above are unspecified.
@@ -169,16 +180,30 @@ All of the four channels have the same register layout, starting at offsets that
 
 The synth operates in a loop, computing a new sample every clock 64 cycles. Reads can only be performed at a specific point at the end of each loop (reads of the sample counter are performed a few cycles earlier in the loop), so reads may be delayed by up to 64 clock cycles before they can start. A side effect is that a read of any register will synchronize the CPU to the synth's timing.
 
+<a name="period_fields"></a>
+### Period register fields
+The layout of the `f_period` registers is
+
+|        12:10 |        9:0 |
+|--------------|------------|
+| `period_exp` | `mantissa` |
+
+**The BOAT version adds**
+
+|     15:14 |             13 |
+|-----------|----------------|
+| `n_clamp` | `double_pitch` |
+
 <a name="mode_fields"></a>
 ### Mode register fields
-The layouts of the mode registers is
+The layout of the mode registers is
 
 | 11             | 10:9       | 8     | 7            | 6:4                 | 3     |        2:0   |
 |----------------|------------|-------|--------------|---------------------|-------|--------------|
 | `detune_frac`  | `osc_sync` | `wf1` | `common_sat` | `freq_mults`        | `wf0` | `detune_exp` |
-|                |            |       |              | / `stereo_pos`      |       |              |
+|                |            |       |              | = `stereo_pos`      |       |              |
 
-*The deluxe version has some additional mode register bits:*
+*The deluxe/BOAT version has some additional mode register bits:*
 
 | *15:13*              | *12*           |
 |----------------------|----------------|
@@ -212,6 +237,13 @@ The sweep registers are laid out according to
 | `sweep_ws`     | `pwm_offset`:     | `pwm_offset`:      | X | slopes:     | slopes:      | slopes:      |
 |                | sign              | rate               |   | `dir`       | sign         | rate         |
 
+**In the BOAT version, the `sweep_pa` register is extended with two additional amplitude target bits in `sweep_pa[15]` and `sweep_pa[7]`:**
+
+| register       | bits: 15    | 14:13 |              12 |             11:8 |            7:4 |         3:0 |
+|----------------|-------------|-------|-----------------|------------------|----------------|-------------|
+| `sweep_pa`     | `amp`:      | X     | `f_period`:     | `f_period`:      | `amp`:         | `amp`:      |
+|                | `target[4]` |       | sign            | rate             | `target[3:0]`  | rate        |
+
 <a name="cfg_fields"></a>
 ### Config register fields
 The `cfg` register controls the mono/stereo modes:
@@ -220,31 +252,40 @@ The `cfg` register controls the mono/stereo modes:
 |----------------|---------------|-----------|
 | `cfg`          |`stereo_pos_en`|`stereo_en`|
 
-*The deluxe version has some additional `cfg` register bits:*
+*The deluxe/BOAT version has some additional `cfg` register bits:*
 
 | register       | bits:     *12* | *11:3*          | *2*            |
 |----------------|----------------|-----------------|----------------|
 | `cfg`          | `lin_noise_en` | `dcounter_step` | `quant_fix_en` |
 
+**The BOAT version adds the `ext_amp_en` bit:**
+
+| register       | bits: **13** |
+|----------------|--------------|
+| `cfg`          | `ext_amp_en` |
+
 <a name="channel_differences"></a>
 ### Register differences between channels
 The 4 channels work mostly the same, but some functionalities are only available for some of them, and the noise function has two versions:
 
-| Channel            | LFSR (noise)    | `common_sat` | `osc_sync` | `detune_frac`  |
-|--------------------|-----------------|--------------|------------|----------------|
-| 0                  | 18 bit (shared) | yes          | yes        | yes            |
-| 1                  | 11 bit          | no           | no / *yes* | no / *yes*     |
-| 2                  | 11 bit          | no           | no / *yes* | yes            |
-| 3                  | 18 bit (shared) | no           | yes        | no / *yes*     |
+| Channel            | LFSR (noise)    | `common_sat` (mono) | `common_sat` (stereo) | `osc_sync` | `detune_frac`  |
+|--------------------|-----------------|---------------------|-----------------------|------------|----------------|
+| 0                  | 18 bit (shared) | yes                 | yes                   | yes        | yes            |
+| 1                  | 11 bit          | no / **yes**        | no                    | no / *yes* | no / *yes*     |
+| 2                  | 11 bit          | no / **yes**        | no / **yes**          | no / *yes* | yes            |
+| 3                  | 18 bit (shared) | no / **yes**        | no                    | yes        | no / *yes*     |
 
 If a function is unsupported for a given channel, the channel behaves as if the corresponding mode bits are zero.
-*The `osc_sync` and `detune_frac` functions are supported for all channels in the deluxe version.*
+*The `osc_sync` and `detune_frac` functions are supported for all channels in the deluxe/BOAT version.*
+**Additionally, in the BOAT version, the `common_sat` function is supported for all channels in mono mode, and channels 0 and 2 in stereo mode.**
 
 - The channels use two different kinds of noise generators:
 	- Channels 0 and 3 use an 18 bit LFSR, producing a noise sequence that takes much longer to repeat than for the 11 bit LFSRs used by channels 1 and 2
 	- Unless you want to hear the repetition, the 11 bit LFSRs should probably only be used for short periods at a time, at a low frequency, or maybe with a quickly changing frequency
 	- The two 18 bit LFSRs share some of their state; results are unpredictable if both are used at the same time
-- `common_sat` is only supported as a mode bit for channel 0, but in stereo mode, it will cause common saturation between channels 0 and 1
+- `common_sat` works differently in mono and stereo modes:
+	- In mono mode, it causes common saturation between the channel's two subchannels
+	- In stereo mode, it causes common saturation between the channel and the next channel
 - `osc_sync` can make a channel's oscillator be affected by the previous channel's oscillator. The previous channel doesn't need to have `osc_sync` support for this to work.
 
 <a name="io_pins"></a>
@@ -253,7 +294,7 @@ If a function is unsupported for a given channel, the channel behaves as if the 
 The synth produces two output signals: `pwm_out_l` and `pwm_out_r`. These are PWM signals representing the synth's left and right outputs (pulse frequency = `fs`).
 In mono mode, both signals are identical.
 
-### Peripheral version
+### Peripheral versions (including BOAT version)
 Every other output pin is assigned to `pwm_out_l` and `pwm_out_r`, starting at `uo_out[0] = pwm_out_l` and ending at `uo_out[7] = pwm_out_r`.
 The input pins are not used.
 
@@ -305,6 +346,18 @@ When a write command is registered, the address is stored into the address regis
 
 `read_sel_in` control a multiplexer that chooses which half of the read data that is output to `data_out`.
 
+<a name="boat_clocking"></a>
+## A note about the BOAT version and clocking
+
+The synth was originally designed to be clocked at 64 MHz, which is the recommendation for the original and deluxe versions.
+The BOAT version uses a slower process node, and the design was adapted to be clocked at 32 MHz instead, half as fast.
+This would reduce the speed of everything to half and lower pitches by one octave, but some adaptations have been made to compensate for this.
+In the BOAT version, clocked at 32 MHz (compared to the other versions clocked at 64 MHz)
+- the sample rate is halved from 1 MHz to 500 kHz,
+- note pitches are halved except in noise mode and when setting the added `double_pitch` bit (see "Setting the note frequency" below),
+- parameter sweeps are half as fast,
+- delta frequency from detuning is unchanged (unless setting `double_pitch`, which doubles it).
+
 <a name="basic_functions"></a>
 ## Basic synth functions
 
@@ -348,6 +401,21 @@ which gives a noise sampling period of 8 to 2047 samples.
 At `fs = 1 MHz`, the range for the noise sampling frequency goes from 488 Hz to 125 kHz.
 *In linear noise mode (`lin_noise_en = 1`), the noise frequency is one octave lower, with a sampling period from 16 to 4094 samples, or a frequency range from 244 Hz to 62.5 kHz at `fs = 1 MHz`.*
 
+#### Note frequency in the BOAT version
+
+The BOAT version is designed be clocked at 32 MHz, half of the other versions. This halves the sampling frequency to `fs = 500 kHz`, lowering all notes by one octave.
+To compensate, the `double_pitch` bit has been added to the `f_period` register, which doubles the pitch of a note when set, by multiplying the phase by 2 before using it (applied at the same point as `freq_mults`).
+This brings the note frequency range to roughly 8 - 3900 Hz (at the max clock frequency of 32 MHz).
+
+The `double_pitch` bit was added to be able to reach the highest octave even when the synth is clocked half as fast as before.
+Using it may introduce weak harmonics of the original, non-doubled, pitch into the waveform, so it is recommended to use it only when needed to reach the highest octave, or when the added pitch resolution is needed (the two highest octave settings of `period_exp` have 1 and 2 bits lower pitch resolution, respectively).
+
+When the PWL oscillator mode is enabled (`waveform = 2`), setting `double_pitch` also reduces the symmetry of the waveform, which can introduce even harmonics into waveforms that were expected to contain only odd harmonics. PWL oscillator mode is mostly intended for low pitches, so it shouldn't be too hard to avoid enabling it at the same time as `double_pitch` (unless you specifically want the effect of enabling them together).
+
+Things are simpler in noise mode:
+The noise frequencies produced by the BOAT version clocked at 32 MHz are the same as those produced by the other versions clocked 64 MHz.
+`double_pitch` should be kept off in noise mode.
+
 <a name="wf_shaping"></a>
 ### Waveform shaping
 
@@ -362,6 +430,7 @@ The positions of the switches indicate the default signal flow, which can be des
 
 - The source for both sub-channels is the same sawtooth oscillator controlled by `f_period` (can also be used as a noise source)
 - The detune oscillator can be used to pull the two sub-channel's frequencies apart slightly - this is the main difference between the sub-channels
+- (The phase value / sawtooth wave can be multiplied by an integer. This is where `freq_mults` and `double_pitch` are applied.)
 - The phase value / sawtooth wave is converted into a triangle wave
 	- The `pwm_offset` parameter can be used to offset the triangle wave, which will increase the duty cyle of the output signal
 - The slope step can increase the slope of the the signal, with separate control of the rising and falling slopes using the  `slope_r` and `slope_f` parameters
@@ -400,7 +469,7 @@ The calculations for the default signal path can be described according to the f
 	# for sub-channel 0, and with detune_sign = +1 for sub-channel 1. 
 	# If detune_frac=1, detune_sign = -2 is used for sub-channel 0 instead,
 	# causing 1.5x as much detuning.
-	# In the deluxe version, use dcounter >> 8 below instead of sample_counter
+	# In the deluxe/BOAT version, use dcounter >> 8 below instead of sample_counter
 	if detune_exp != 0 or (sub_channel == 0 and detune_frac != 0):
 		y = wrap(y + detune_sign * sample_counter * 2^(detune_exp - 25))
 	# y = sawtooth wave, 0 <= y <= 1
@@ -440,6 +509,72 @@ The calculations for the default signal path can be described according to the f
 	y = clamp(y, -amp_s, amp_s)
 	# y = output waveform, -1 <= y <= 1
 
+#### Extended amplitude mode (BOAT version)
+
+In the BOAT version, you can set `ext_amp_en` in the `cfg` register to enable extended amplitude mode.
+Extended amplitude mode allows
+
+- Varying the amplitude of waveforms with much less distortion than simple clamping
+- Quieter channels with preserved output resolution
+- A more natural, exponential-like falloff of amplitude over time
+- Up to double the amplitude per channel (if some channels use more amplitude, others must use less to avoid overflow)
+
+It is recommended to set `ext_amp_en` if you know that you will be using the BOAT version.
+The only reason that it's not on by default is that the behavior is not fully backwards compatible with previous versions.
+
+Four additional bits are used to control the amplitude:
+
+- `amp` is widened from 6 to 8 bits. Let `n_amp = amp[7:6]` be the two top bits of `amp`.
+- `n_clamp` (2 bits) in `f_period` - recommended to set to zero by default. (A value of 2 gives behavior very similar to the old behavior with `ext_amp_en=0`.)
+
+When `ext_amp_en=0`, the amplitude for each channel is equal to `amp`. All channels can play at max amplitude at the same time.
+
+<a name="amplitude_vs_amp"></a>
+When `ext_amp_en=1`, the amplitude for each channel is controlled by `amp` and `n_clamp` according to
+
+![max amplitude depending on amp and n_clamp](ext-amp-max-amp.png)
+
+The amplitude starts at zero when `amp=0`, starts rising at `amp = 64*n_clamp`, and then rises gradually as `amp` increases to 255 (with slope doubling after 128 steps, and then every 64 steps).
+
+The amplitudes for the four channels should sum up to 1024 or less to avoid overflow.
+The simplest way to achieve this is to give each channel a fourth of the total amplitude by limiting each to `amp <= 192`,
+but sometimes it can be useful to give a channel some extra amplitude, e g, for bass sounds.
+
+Different methods are used to apply `amp` to the waveform depending on `n_amp = amp[7:6]` and `n_clamp`:
+
+- If `n_amp > n_clamp`, approximate multiplication is used. This creates much less distorsion than amplitude clamping.
+- If `n_amp == n_clamp`, amplitude clamping is used.
+- If `n_amp < n_clamp`, the waveform is set to zero.
+
+It is recommended to set `n_clamp=0` by default, to maximize the use of approximate multiplication.
+
+Amplitude clamping is the same method that is used when `ext_amp_en=0`, clamping to the low 6 bits `amp[5:0]`.
+When `amp[5:0]` decreases from 63 to 0, the waveform is reduced from basically unclamped to amplitude zero.
+Here is an example of amplitude clamping with decreasing `amp` from 63 to 0 applied to a triangle wave: (when `ext_amp_en=0` or `n_clamp=0`)
+
+![triangle with amplitude clamping example](amp-clamp-triangle.png)
+
+When using approximate multiplication, reducing `amp` by 64 (starting from a whole multiple of 64) instead halves the amplitude while keeping the waveform the same at the start and the end (it varies a bit when `amp` goes through the intermediate values, which adds a bit of color).
+Here is an example of approximate multiplication with descreasing `amp` from 192 to 64 applied to a triangle wave: (with `n_clamp=0`)
+
+![triangle with approximate multiplication example](ext-amp-triangle.png)
+
+The amplitude is halved, and then halved again, each time with the waveform starting and ending as a triangle wave, and modest distorsion in between.
+
+The action of amplitude clamping and approximate multiplication on each incoming waveform value is illustrated below:
+
+![amp effect with amplitude clamping and approximate multiplication](amp-curves.png)
+
+The curves to the left show amplitude clamping. At full scale, there is basically no clamping, and the input value is preserved (diagonal line).
+As `amp` is reduced, values with absolute value > `amp[5:0]` are clamped. After a reduction of `amp` by 63, the amplitude is zero.
+
+The curves to the right show approximate multiplication. Here, the output value is the average of the input value and the output from amplitude clamping by `amp[5:0]`, shifted left or right based on `n_amp`.
+After a reduction of `amp` by 64, the waveform has been halved.
+
+One drawback with approximate multplication is that preserving the waveform at reduced amplitude requires greater output resolution.
+The BOAT version increases output resolution from 10 to 12 bits to allow going down from `amp=192` to `amp=64` to scale the waveform height down to 1/4 (with `n_clamp=0`). 
+Amplitude clampling is then used to bring the waveform height down to zero without need for additional output resolution.
+
 <a name="detuning"></a>
 ### Detuning
 
@@ -456,6 +591,7 @@ In the default signal flow, the delta frequency when `detune_exp > 0, detune_fra
 	delta_frequency = fs * 2^(detune_exp - 24)
 
 which goes from around 0.12 Hz to 7.6 Hz as `detune_exp` goes from 1 to 7 (at a sampling frequency of `fs = 1 MHz`).
+**(In the BOAT version, `delta_frequency = fs * 2^(detune_exp - 23)` instead to compensate for that `fs` is halved. The result is the same.)**
 
 The relative delta frequency (relative to the note frequency) is
 
@@ -465,26 +601,29 @@ The relative delta frequency (relative to the note frequency) is
 	  = 2^(detune_exp - octave) * (1024 + mantissa) * 2^-19
 	  = 2^-8 * (1024 + mantissa)/2048 * 2^(detune_exp - octave)
 
-Setting `detune_exp = octave` gives a relative delta frequency of `2^-9` to `2^-8`, depending on `mantissa`, or 3.4 to 6.7 cents difference in pitch between the two sub-channels, which shouldn't be excessive. At least the double (`detune_exp = min(7, octave + 1)`) should be useful as well. Lower detuning values can be used if less detuning is desired.
+**(doubled in the BOAT version, but if you raise `octave` by one to get the same pitch as in the other versions, the result is the same).**
+Setting `detune_exp = octave` **(`detune_exp = octave-1` in the BOAT version)** gives a relative delta frequency of `2^-9` to `2^-8`, depending on `mantissa`, or 3.4 to 6.7 cents difference in pitch between the two sub-channels, which shouldn't be excessive. At least the double (e g, `detune_exp = min(7, octave + 1)` in the non-BOAT versions) should be useful as well. Lower detuning values can be used if less detuning is desired.
 
 The effect of the `freq_mults` field on detuning is described further in the corresponding section below.
 The general effect is that if it is turned on, no detuning is applied through sub-channel 0, halving the delta frequency so that `detune_exp` should be increased by one to achieve the same effect. The fundamental frequency is also changed, but in some cases the detuning is scaled to compensate.
 
 Besides adding depth to the sound, detuning also creates a variation in tone color that repeats with the delta frequency.
-At `fs = 1 MHz`, in the common case (and with `detune_frac = 0`), the detuning effect will complete one period at
+At `fs = 1 MHz` **(or `fs = 500 kHz` in the BOAT version)**, in the common case (and with `detune_frac = 0`), the detuning effect will complete one period at
 
 	detune_period = (fs * (60s/min) / 2^18 * 2^(detune_exp-7))
 	  = 228.88 BPM * 2^(detune_exp-7)
 
-*In the deluxe version, the delta frequency is multiplied by `dcounter_step/256` (`dcounter_step` can be 0-255).
+*In the deluxe/BOAT version, the delta frequency is multiplied by `dcounter_step/256` (`dcounter_step` can be 0-255).
 This allows tweaking the beat frequency:*
 
 	detune_period
 	  = 228.88 BPM * dcounter_step/256 * 2^(detune_exp-7)
 
-*by changing the delta frequencies created using different `(detune_exp, detune_frac)` values. This could be used to sync the beat frequency to a tune's BPM. The `dcounter` register can be read to get the phase of the detune oscillator in the deluxe version.*
+*by changing the delta frequencies created using different `(detune_exp, detune_frac)` values. This could be used to sync the beat frequency to a tune's BPM. The `dcounter` register can be read to get the phase of the detune oscillator in the deluxe/BOAT version.*
 
 The beat frequency is also proportional to the sampling frequency `fs`, and thus to the clock frequency.
+
+**Note: Setting `double_pitch` effectively doubles the delta frequency, since it is applied after detuning.**
 
 <a name="noise"></a>
 ### Noise
@@ -497,11 +636,11 @@ In the default noise mode, bottom 11 bits of the LFSR are used as the oscillator
 The noise signal goes through the path as the oscillator signal would, and the same parameters can be applied to affect the waveform, though all of them might not be as useful.
 In stereo mode, the detune function can create some difference between the left and right channels in noise mode, creating a stereo effect.
 
-#### *Linear noise mode (deluxe version)*
+#### *Linear noise mode (deluxe/BOAT version)*
 
 ![Linear noise example](lin-noise.png)
 
-In the deluxe version, setting `lin_noise_en = 1` in the `cfg` register enable linear noise mode.
+In the deluxe/BOAT version, setting `lin_noise_en = 1` in the `cfg` register enable linear noise mode.
 In this mode,
 - a single bit from the LFSR is used as noise output value at a time,
 - the noise output is linearly interpolated between samples, and
@@ -525,10 +664,12 @@ All sweep values have a 4 bit `rate` value. The swept parameter is increased or 
 | 2 - 15 | Once every `2*2^rate` samples |
 
 The maximum rate for the `f_period` parameter is once every 8 samples, while the maximum rate for the other parameters is once every 32 samples.
-The maxiumem rate must be specified using `rate=1`. For `f_period`, the next lower rate (half as often) is given by `rate=3`, while for the other parameters, it is given by `rate=5`.
+The maximum rate must be specified using `rate=1`. For `f_period`, the next lower rate (half as often) is given by `rate=3`, while for the other parameters, it is given by `rate=5`.
+**The sweep rate in steps per sample is the same in the BOAT version as in the others, but since it is normally clocked half as fast, sweep rates will also be half as fast.**
 
 Most sweep parameters specify a sign: `0 = increase, 1 = decrease`. The parameter will sweep until the sweep is stopped by changing the sweep value, or the parameter is at its extreme value.
-The amplitude sweep parameter includes a 3 bit `target` value instead, where the 6 bit target amplitude is given by `target_amplitude = {target, target} = 9*target`.
+The amplitude sweep parameter includes a 3 bit `target` value instead, where the 6 bit target amplitude is given by `amp_target = {target, target} = 9*target`.
+**When `ext_amp_en` is set, `sweep_pa` contains a 5 bit target value instead, see below.**
 The amplitude will sweep up or down until it reaches the target amplitude and then stay.
 
 The rising and falling slope values `slope_r` and `slope_f` share a common sweep value, with an additional 2 bit `dir` value that specifies how to apply the sweep:
@@ -539,6 +680,38 @@ The rising and falling slope values `slope_r` and `slope_f` share a common sweep
 | 2'b01 | Sweep `slope_r` only                                                      |
 | 2'b10 | Sweep `slope_f` only                                                      |
 | 2'b00 | Sweep both slopes in opposite directions, flipping the sign for `slope_f` |
+
+#### Sweeping `amp` when `ext_amp_en` is set (BOAT version)
+
+When `ext_amp_en` is set, the range of `amp` increases from 6 to 8 bits, and the target value increases from 3 to 5 bits.
+The target for `amp` is now calculated from the 5 bit `target` value according to
+
+	if (target[4:3] == 0) amp_target = {target, target[2:0]}; // as before
+	else                  amp_target = {target, 3'b111}; // fill up with ones
+
+If you want to silence a channel by sweeping down `amp`, be sure to set `target < 8*n_clamp` (except for `n_clamp=0`, where `target = 0` is enough).
+
+The increased range of `amp` is very useful for better amplitude control, but it also means that it takes longer to sweep the amplitude from off to full on when starting a note. The amplitude previously reached at `amp=63` (which is the max when `ext_amp_en=0`) is not reached until `amp=191`.
+Since the BOAT version is clocked half as fast as the other versions, it takes 6 times longer for the BOAT version to sweep `amp` from 0 to 192 than it takes to sweep `amp` from 0 to 63 in the other versions. This could lead to an audibly less snappy attack.
+
+One way to reduce rise time is to temporarily raise `n_clamp` when sweeping up `amp` to start a note.
+As can be seen in the [Extended amplitude mode](#amplitude_vs_amp) section, raising `n_clamp` causes the output waveform to stay at zero for higher `amp` values.
+You can go from zero amplitude to `amp = 64*n + 63` (n = 1, 2, or 3) in just 64 `amp` steps by the procedure:
+
+- Set `n_clamp = n`
+- Set `amp = 64*n - 1` (amplitude is still zero)
+- Sweep to `amp = 64*n + 63`
+- Set `n_clamp = 0` or whichever value `<= n` that was desired.
+
+This exploits the fact that you can go from no amplitude to unclamped waveform in just 64 `amp` steps when `n_clamp` is set up for amplitude clamping.
+When reaching the unclamped state, `n_clamp` can be reduced without noticeable effect on the amplitude or waveform.
+If the target amplitude is not `amp = 64*n + 63`, you will have to keep sweeping up to reach it.
+
+When using `ext_amp_en=1`, you might also want to reduce the sweep rate of `amp` to half when amplitude clamping is active compared to when approximate multiplication is used.
+As an example, triangle waves are affected most by waveform distorsion when `amp` is changed.
+Sweeping `amp` for a triangle wave produces a detuning effect, which is twice as pronounced in the amplitude clamping case compared to approximate multiplication. Halving the `amp` sweep rate when amplitude clamping is reach creates a better continuity in the sound.
+
+The effect is less pronounced for other waveforms, but the same rule should work well. It also makes the amplitude decay create an even better approximate of an exponential.
 
 <a name="additional_functions"></a>
 ## Additional synth functions
@@ -596,12 +769,12 @@ Since detuning is applied to sub-channel 1 before the frequency multiplier, the 
 
 ![Signal flow changes when common_sat = 1](PWOrionSynth-voice-deluxe-common_sat.png)
 
-When `common_sat = 1`, instead of applying amplitude clamping individually, the outputs of the two sub-channels for channel 0 are added together and saturated before contributing to the output. The signal is also multiplied by 2, since it replaces the output of two sub-channels.
-In stereo mode, the same operation is applied within the two sub-channels but between channels 0 and 1, combining the outputs of channel 0 and 1 for sub-channel 0 and 1 separately.
+When `common_sat = 1`, instead of applying amplitude clamping individually, the outputs of the two sub-channels of the affected channel are added together and saturated before contributing to the output. The signal is also multiplied by 2, since it replaces the output of two sub-channels.
+In stereo mode, the same operation is applied separately within the two sub-channels but between the channel that `common_sat` is set for and the next channel, e g between channels 0 and 1.
 
 This effect creates distortion between the combined signals. It is probably most useful when the frequency ratio between the two signals is close to (but not exactly) a simple integer ratio.
 In the mono case, this ratio can be achieved with `freq_mults` plus detuning.
-In the stereo case, the frequency ratio is of course controlled by setting frequencies for channels 0 and 1 individually. Detuning is still useful to make the left and right outputs differ, but will not affect the frequency ratio in the distortion effect.
+In the stereo case, the frequency ratio is of course controlled by setting frequencies for, e g, channels 0 and 1 individually. Detuning is still useful to make the left and right outputs differ, but will not affect the frequency ratio in the distortion effect.
 
 <a name="4bit_mode"></a>
 ### 4 bit mode
@@ -610,10 +783,10 @@ When `osc_sync = 2` in the `mode register`, the output of the slope step is quan
 This can be used to imitate the triangle wave channel of the NES, which uses a 4 bit output. This adds some harmonics to the triangle wave, which is otherwise not very harmonically rich.
 4 bit mode can of course also be used to add harmonics to other waveforms.
 
-*In the deluxe version, the `quantization_level` field in the mode register controls the amount of quantization: the top `8 - quantization_level` bits of the result are kept when quantized mode (or `common_quant` for common quantization) is enabled. `quantization_level` values of 0 or 1 mean no quantization.* In the peripheral version, the only quantization level is 4 bit mode.
+*In the deluxe/BOAT version, the `quantization_level` field in the mode register controls the amount of quantization: the top `8 - quantization_level` bits of the result are kept when quantized mode (or `common_quant` for common quantization) is enabled. `quantization_level` values of 0 or 1 mean no quantization.* In the peripheral version, the only quantization level is 4 bit mode.
 
 When used with common saturation, 4 bit quantization will not be applied to the first term in the saturating sum, only the second.
-*In the deluxe version, you can set `quant_fix_en=1` in the `cfg` register to make quantized mode apply quantization to both terms individually. Independently, you can set `common_quant=1` in the `mode` register to apply quantization to the output value from common saturation mode.*
+*In the deluxe/BOAT version, you can set `quant_fix_en=1` in the `cfg` register to make quantized mode apply quantization to both terms individually. Independently, you can set `common_quant=1` in the `mode` register to apply quantization to the output value from common saturation mode.*
 
 <a name="orion_wave"></a>
 ### Orion Wave
@@ -708,6 +881,8 @@ One effect of switching to the PWL oscillator is that it changes (usually bright
 The change in brightness might be useful as a musical effect. Suppose that we have a piece of music in the key of C, where C is tuned so that it uses periods of that are powers of 2. The tonic C will not be affected by the brightening, but the subdominant F and dominant G will be strongly affected (F might be affected the most). There are of course other variations.
 
 The reason that the PWL oscillator was made to switche slopes back and forth twice over a period is to reduce the impact on odd-harmonic waveforms such as square and triangle waves. With the half-period pattern, a waveform that has only odd harmonics using linear phase should still have only odd harmonics using PWL phase.
+**When setting `double_pitch` in the BOAT version, the half-period-pattern becomes a full-period pattern, which means that even harmonics can be introduced into waveforms
+that would otherwise have only odd harmonics.**
 
 <a name="additional_considerations"></a>
 ## Additional considerations
@@ -787,7 +962,13 @@ When the amplitude is reduced, the spectra will start to differ between the two 
 
 Another way to handle the case when `octave + slope_exp < 3` is to turn on 4 bit mode.
 This will further reduce `n` by 3, causing the stairsteps to be 8 times bigger and longer, whichs starts to fill in the harmonics between the fundamental and the high frequencies, making the stairstep artifacts less objectionable.
-*In the deluxe version, the quantization level can be varied from keeping 7 bits to keeping a single bit using the `quantization_level` field in the `mode` register. This provides additional options for playing with the size of the stairsteps for low notes.*
+*In the deluxe/BOAT version, the quantization level can be varied from keeping 7 bits to keeping a single bit using the `quantization_level` field in the `mode` register. This provides additional options for playing with the size of the stairsteps for low notes.*
+
+#### Low frequency notes in the BOAT version
+
+Output resolution is increased from 10 to 12 bits in the BOAT version. The two extra bits were added to avoid losing output resolution when `ext_amp_en=1`, especially with `n_clamp=0`, which can scale down output waveforms by 1/4.
+But if it's ok to use a higher `n_clamp` value, the note can be lowered by `n_clamp` octaves before reaching the same limit of slope resolution as described above.
+The tradeoff is of course that the waveform slopes will not be rising as slowly when the amplitude is reduced, creating more waveform distorsion than with lower `n_clamp` values.
 
 <a name="oct_counter"></a>
 ### The `counter` and `dcounter` registers
@@ -803,7 +984,7 @@ The `counter` register is used for 3 things:
 
 Since the `counter` register is used for several core synth functions, writing to it might cause the synth to behave in unexpected ways, affecting the frequency of low notes and the rate of sweeps.
 
-*In the deluxe version, the detune oscillator is based on the `dcounter` register instead, which increases by `dcounter_step` each sample. The detune oscillator's phase is calculated as `(dcounter >> 8) >> (13 - detune_exp)`, so the delta frequencies used for detuning will be the same as in the peripheral version when the default value of `dcounter_step` is used. The `dcounter` register can be written to change the current detuning phase.*
+*In the deluxe/BOAT version, the detune oscillator is based on the `dcounter` register instead, which increases by `dcounter_step` each sample. The detune oscillator's phase is calculated as `(dcounter >> 8) >> (13 - detune_exp)`, so the delta frequencies used for detuning will be the same as in the peripheral version when the default value of `dcounter_step` is used. The `dcounter` register can be written to change the current detuning phase.*
 
 <a name="how_it_works"></a>
 ## How it works
@@ -998,7 +1179,7 @@ In these read-modify-write (RMW) operations, the synth reads the corresponding r
 To resolve this race condition, external writes are given priority. When an external write occurs during an RMW operation, the synth checks if it is to the same address as the target of the current RMW operation. If so, the `write_collision` register is set, and remains set for the duration the the RMW operation. This blocks the internal write that would normally occur at the end of the operation, and the value from the external write is preserved.
 
 <a name="lin_noise"></a>
-### *Linear noise interpolation (deluxe version)*
+### *Linear noise interpolation (deluxe/BOAT version)*
 
 Linear noise interpolation exploits a number of simplifying implementation choices:
 
@@ -1238,7 +1419,7 @@ Some example waveforms:
 
 	# Noise. Don't use on channels 0 and 3 at the same time, note that
 	# channels 1 and 2 have noise with a short period (11 bit LFSR)
-	# In the deluxe version, try with linear noise mode, e g, set_cfg(CFG_LIN_NOISE_EN). The difference is most noticeable for lower octaves.
+	# In the deluxe/BOAT version, try with linear noise mode, e g, set_cfg(CFG_LIN_NOISE_EN). The difference is most noticeable for lower octaves.
 	set_waveform(channel, slope_r=0, slope_f=0, pwm_offset=0,
 		waveform=WAVEFORM_NOISE)
 
@@ -1271,7 +1452,7 @@ Noise can also be useful for percussion:
 	set_waveform(channel, waveform=WAVEFORM_NOISE)
 	play_note(channel, ("B", 7), amp=63, relative_detune=None)
 
-*In the deluxe version, try the noise in linear mode, e g, `set_cfg(CFG_LIN_NOISE_EN)`. The noise should become softer as the frequency sweeps down.*
+*In the deluxe/BOAT version, try the noise in linear mode, e g, `set_cfg(CFG_LIN_NOISE_EN)`. The noise should become softer as the frequency sweeps down.*
 
 To turn off the sweeps, use
 
@@ -1287,4 +1468,4 @@ Other effects can be achieved by increasing one slope while decreasing the other
 This project needs something that can convert the PWM output into an audio signal, such as Mike's audio Pmod (https://github.com/MichaelBell/tt-audio-pmod). Make sure to configure the system to output the synth's `pwm_out` signal on the appropriate pin (`uo_out[7]` for Mike's audio Pmod).
 *For the deluxe version, the PWM output goes to the bidirectional port instead, `uio_out[7:6] = {pwm_out_r, pwm_out_l}`.*
 
-For stereo output, both `pwm_out_l` and `pwm_out_r` must be converted into audio signals, and used as the left and right channels respectively. I don't know of any existing Pmod that does this, but it's pretty easy to do on a breadboard. **The important thing is to use a resistive divider to reduce the 3.3 V output signals to < 1 V. Feeding a 3.3 V signal directly into an audio input might damage it!**. A capacitor per output channel could be added for low pass filtering.
+For stereo output, both `pwm_out_l` and `pwm_out_r` must be converted into audio signals, and used as the left and right channels respectively. I don't know of any existing Pmod that does this, but it's pretty easy to do on a breadboard. **The important thing is to use a resistive divider to reduce the 3.3 V output signals to < 1 V. Feeding a 3.3 V signal directly into an audio input might damage it!** A capacitor per output channel could be added for low pass filtering.
