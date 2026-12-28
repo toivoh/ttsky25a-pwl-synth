@@ -74,6 +74,7 @@ Features:
 
 (See https://github.com/toivoh/ttsky25a-pwl-synth/blob/main/docs/info.md#toc for a version with clickable links.)
 
+<!--
 - [Overview](#overview)
 - [Table of contents](#toc)
 - [Register map](#regmap)
@@ -118,6 +119,52 @@ Features:
 - [Tests used in development](#dev_tests)
 - [How to test](#how_to_test)
 - [External hardware](#ext_hw)
+-->
+
+- Overview
+- Table of contents
+- Register map
+	- Period register fields
+	- Mode register fields
+	- Sweep register fields
+	- Config register fields
+	- Register differences between channels
+- IO pins
+- A note about the BOAT version and clocking
+- Basic synth functions
+	- Setting the note frequency
+	- Waveform shaping
+	- Detuning
+	- Noise
+	- Sweeping parameter values
+- Additional synth functions
+	- Stereo mode
+	- Frequency multipliers
+	- Common saturation
+	- 4 bit mode
+	- Orion Wave
+	- Sample playback
+	- Oscillator sync
+	- PWL oscillator
+- Additional considerations
+	- Avoiding audible clicks
+	- Implementing envelopes
+	- Low frequency notes
+	- The `counter` and `dcounter` registers
+- How it works
+	- ALU
+	- Program
+	- Register file using latches
+	- Oscillators
+	- Sigma-delta conversion
+	- PWM output
+	- Stereo output
+	- Avoiding race conditions between internal and external register writes
+	- *Linear noise interpolation (deluxe/BOAT version)*
+	- Space saving hacks that depend on peripheral interface specifics
+- Tests used in development
+- How to test
+- External hardware
 
 <a name="regmap"></a>
 ## Register map
@@ -629,7 +676,8 @@ The beat frequency is also proportional to the sampling frequency `fs`, and thus
 ### Noise
 
 A Linear Feedback Shift Register (LFSR) can be used to replace a channel's oscillator output with noise.
-Some channels use an 18-bit LFSR and some use an 11 bit (see [Register differences between channels](#channel_differences)).
+<!-- Some channels use an 18-bit LFSR and some use an 11 bit (see [Register differences between channels](#channel_differences)). -->
+Some channels use an 18-bit LFSR and some use an 11 bit (see Register differences between channels).
 
 In the default noise mode, bottom 11 bits of the LFSR are used as the oscillator output. This results in a certain amount of filtering since the LFSR state is shifted left one step at each output, so consecutive outputs have some correlation. The noise output is held constant within each noise sample.
 
@@ -695,7 +743,8 @@ The increased range of `amp` is very useful for better amplitude control, but it
 Since the BOAT version is clocked half as fast as the other versions, it takes 6 times longer for the BOAT version to sweep `amp` from 0 to 192 than it takes to sweep `amp` from 0 to 63 in the other versions. This could lead to an audibly less snappy attack.
 
 One way to reduce rise time is to temporarily raise `n_clamp` when sweeping up `amp` to start a note.
-As can be seen in the [Extended amplitude mode](#amplitude_vs_amp) section, raising `n_clamp` causes the output waveform to stay at zero for higher `amp` values.
+<!-- As can be seen in the [Extended amplitude mode](#amplitude_vs_amp) section, raising `n_clamp` causes the output waveform to stay at zero for higher `amp` values. -->
+As can be seen in the Extended amplitude mode section, raising `n_clamp` causes the output waveform to stay at zero for higher `amp` values.
 You can go from zero amplitude to `amp = 64*n + 63` (n = 1, 2, or 3) in just 64 `amp` steps by the procedure:
 
 - Set `n_clamp = n`
@@ -715,7 +764,8 @@ The effect is less pronounced for other waveforms, but the same rule should work
 
 <a name="additional_functions"></a>
 ## Additional synth functions
-These functions alter the waveform calculations in the synth in various ways relative to the voice architecture diagram in the [waveform shaping](#wf_shaping) section.
+<!-- These functions alter the waveform calculations in the synth in various ways relative to the voice architecture diagram in the [Waveform shaping](#wf_shaping) section. -->
+These functions alter the waveform calculations in the synth in various ways relative to the voice architecture diagram in the Waveform shaping section.
 
 <a name="stereo_mode"></a>
 ### Stereo mode
@@ -874,7 +924,9 @@ Both produce a sawtooth-wave-like phase output with a period controlled by `f_pe
 - The linear phase oscillator tries to output a sawtooth wave with constant slope, but except for a few note frequencies, it will have to alernate between steps of two different sizes to reach a total phase increase of 4096 over one period.
 - The PWL oscillator instead begins each half period with a lower slope of `2^n` phase steps/sample (for some integer `n`), switching to twice the slope at the point needed to produce the desired period.
 
-The main motivation for the PWL oscillator is that it can be used to more or less eliminate quantization artifacts caused by the limited 10 bit PWM output resolution. This is explored more in the [Low frequency notes](#low_freq_notes) section.
+The main motivation for the PWL oscillator is that it can be used to more or less eliminate quantization artifacts caused by the limited 10 bit PWM output resolution.
+<!-- This is explored more in the [Low frequency notes](#low_freq_notes) section. -->
+This is explored more in the Low frequency notes section.
 
 One effect of switching to the PWL oscillator is that it changes (usually brightens) the tone color, more for some periods than others. Periods that are powers of 2 are not affected, while periods that are right in between two powers of 2 are affected the most. If the change in brightness is not desired, it should be possible to counteract it to a certain extent by increasing the slope more for the frequencies that are brightened less.
 
