@@ -25,7 +25,7 @@ Author: Toivo Henningsson
 
 The deluxe version doesn't have a peripheral index, since it is a stand-alone design, not a TinyQV peripheral.
 
-<a name="overview"></a>
+<!-- <a name="overview"></a> -->
 ## Overview
 
 PiecewiseOrionSynth is a 4 channel synth that can create a superset of classic chiptune waveforms as well as some synthier sounds.
@@ -69,7 +69,7 @@ Features:
 - Designed to reduce / avoid quantization artifacts from limited PWM output resolution
 	- Piecewise linear oscillator mode more or less eliminates quantization artifacts (and gives some color change)
 
-<a name="toc"></a>
+<!-- <a name="toc"></a> -->
 ## Table of contents
 
 (See https://github.com/toivoh/ttsky25a-pwl-synth/blob/main/docs/info.md#toc for a version with clickable links.)
@@ -166,7 +166,7 @@ Features:
 - How to test
 - External hardware
 
-<a name="regmap"></a>
+<!-- <a name="regmap"></a> -->
 ## Register map
 
 All of the four channels have the same register layout, starting at offsets that are multiples of 16. There are also a few global registers (listed last):
@@ -227,7 +227,7 @@ All of the four channels have the same register layout, starting at offsets that
 
 The synth operates in a loop, computing a new sample every clock 64 cycles. Reads can only be performed at a specific point at the end of each loop (reads of the sample counter are performed a few cycles earlier in the loop), so reads may be delayed by up to 64 clock cycles before they can start. A side effect is that a read of any register will synchronize the CPU to the synth's timing.
 
-<a name="period_fields"></a>
+<!-- <a name="period_fields"></a> -->
 ### Period register fields
 The layout of the `f_period` registers is
 
@@ -241,7 +241,7 @@ The layout of the `f_period` registers is
 |-----------|----------------|
 | `n_clamp` | `double_pitch` |
 
-<a name="mode_fields"></a>
+<!-- <a name="mode_fields"></a> -->
 ### Mode register fields
 The layout of the mode registers is
 
@@ -270,7 +270,7 @@ The `waveform` field consists of the two bits mode register bits `{wf1, wf0}`. T
 |                        | 2     | 4 bit / *quantized* mode (sync off) |
 |                        | 3     | Soft sync                           |
 
-<a name="sweep_fields"></a>
+<!-- <a name="sweep_fields"></a> -->
 ### Sweep register fields
 The sweep registers are laid out according to
 
@@ -291,7 +291,7 @@ The sweep registers are laid out according to
 | `sweep_pa`     | `amp`:      | X     | `f_period`:     | `f_period`:      | `amp`:         | `amp`:      |
 |                | `target[4]` |       | sign            | rate             | `target[3:0]`  | rate        |
 
-<a name="cfg_fields"></a>
+<!-- <a name="cfg_fields"></a> -->
 ### Config register fields
 The `cfg` register controls the mono/stereo modes:
 
@@ -311,7 +311,7 @@ The `cfg` register controls the mono/stereo modes:
 |----------------|--------------|
 | `cfg`          | `ext_amp_en` |
 
-<a name="channel_differences"></a>
+<!-- <a name="channel_differences"></a> -->
 ### Register differences between channels
 The 4 channels work mostly the same, but some functionalities are only available for some of them, and the noise function has two versions:
 
@@ -335,7 +335,7 @@ If a function is unsupported for a given channel, the channel behaves as if the 
 	- In stereo mode, it causes common saturation between the channel and the next channel
 - `osc_sync` can make a channel's oscillator be affected by the previous channel's oscillator. The previous channel doesn't need to have `osc_sync` support for this to work.
 
-<a name="io_pins"></a>
+<!-- <a name="io_pins"></a> -->
 ## IO pins
 
 The synth produces two output signals: `pwm_out_l` and `pwm_out_r`. These are PWM signals representing the synth's left and right outputs (pulse frequency = `fs`).
@@ -393,7 +393,7 @@ When a write command is registered, the address is stored into the address regis
 
 `read_sel_in` control a multiplexer that chooses which half of the read data that is output to `data_out`.
 
-<a name="boat_clocking"></a>
+<!-- <a name="boat_clocking"></a> -->
 ## A note about the BOAT version and clocking
 
 The synth was originally designed to be clocked at 64 MHz, which is the recommendation for the original and deluxe versions.
@@ -405,10 +405,10 @@ In the BOAT version, clocked at 32 MHz (compared to the other versions clocked a
 - parameter sweeps are half as fast,
 - delta frequency from detuning is unchanged (unless setting `double_pitch`, which doubles it).
 
-<a name="basic_functions"></a>
+<!-- <a name="basic_functions"></a> -->
 ## Basic synth functions
 
-<a name="note_freq"></a>
+<!-- <a name="note_freq"></a> -->
 ### Setting the note frequency
 
 The frequency of each channel is set using a simple floating point format, with a 3 bit exponent to control the octave:
@@ -463,7 +463,7 @@ Things are simpler in noise mode:
 The noise frequencies produced by the BOAT version clocked at 32 MHz are the same as those produced by the other versions clocked 64 MHz.
 `double_pitch` should be kept off in noise mode.
 
-<a name="wf_shaping"></a>
+<!-- <a name="wf_shaping"></a> -->
 ### Waveform shaping
 
 ![PiecewiseOrionSynth voice architecture](PWOrionSynth-voice-deluxe.png)
@@ -576,7 +576,7 @@ Four additional bits are used to control the amplitude:
 
 When `ext_amp_en=0`, the amplitude for each channel is equal to `amp`. All channels can play at max amplitude at the same time.
 
-<a name="amplitude_vs_amp"></a>
+<!-- <a name="amplitude_vs_amp"></a> -->
 When `ext_amp_en=1`, the amplitude for each channel is controlled by `amp` and `n_clamp` according to
 
 ![max amplitude depending on amp and n_clamp](ext-amp-max-amp.png)
@@ -622,7 +622,7 @@ One drawback with approximate multplication is that preserving the waveform at r
 The BOAT version increases output resolution from 10 to 12 bits to allow going down from `amp=192` to `amp=64` to scale the waveform height down to 1/4 (with `n_clamp=0`). 
 Amplitude clampling is then used to bring the waveform height down to zero without need for additional output resolution.
 
-<a name="detuning"></a>
+<!-- <a name="detuning"></a> -->
 ### Detuning
 
 Detuning is used to create a small frequency difference between the two sub-channels. When the two waveforms are added together, the resulting beating effect adds depth to the sound.
@@ -672,7 +672,7 @@ The beat frequency is also proportional to the sampling frequency `fs`, and thus
 
 **Note: Setting `double_pitch` effectively doubles the delta frequency, since it is applied after detuning.**
 
-<a name="noise"></a>
+<!-- <a name="noise"></a> -->
 ### Noise
 
 A Linear Feedback Shift Register (LFSR) can be used to replace a channel's oscillator output with noise.
@@ -697,7 +697,7 @@ In this mode,
 The two noise modes sound similar for high noise frequencies, but at lower sampling frequencies, the linear noise contains less high frequency components.
 The slope parameters can be used to increase the slope of the linear noise waveform, returning to a piecewise constant noise output when the slope is high enough.
 
-<a name="sweeping"></a>
+<!-- <a name="sweeping"></a> -->
 ### Sweeping parameter values
 
 Sweep parameters can be used to make their corresponding parameters increase or decrease at a steady rate.
@@ -762,12 +762,12 @@ Sweeping `amp` for a triangle wave produces a detuning effect, which is twice as
 
 The effect is less pronounced for other waveforms, but the same rule should work well. It also makes the amplitude decay create an even better approximate of an exponential.
 
-<a name="additional_functions"></a>
+<!-- <a name="additional_functions"></a> -->
 ## Additional synth functions
 <!-- These functions alter the waveform calculations in the synth in various ways relative to the voice architecture diagram in the [Waveform shaping](#wf_shaping) section. -->
 These functions alter the waveform calculations in the synth in various ways relative to the voice architecture diagram in the Waveform shaping section.
 
-<a name="stereo_mode"></a>
+<!-- <a name="stereo_mode"></a> -->
 ### Stereo mode
 
 Setting `stereo_en = 1` in the `cfg` register enables stereo mode. In this mode, the outputs of the two sub-channels of each channel are split so that sub-channel 0 contributes to the left output `pwm_out_l`, and sub-channel 1 contributes to the right output `pwm_out_r`.
@@ -789,7 +789,7 @@ In this case, the `freq_mults` / `stereo_pos` field in the `mode` register sets 
 
 For the cases where "Stereo voice: no" is specified above, both sub-channels alternate the sign of detuning every sample. This causes beating between the two detuned frequencies in the left and right outputs (as in the mono case), but looses the stereo voice effect. There is no option for "Stereo voice: yes" for the left (0) and right (4) positions, since the same effect can be achieved by disabling detuning (`detune_exp = detune_frac = 0`).
 
-<a name="freq_mults"></a>
+<!-- <a name="freq_mults"></a> -->
 ### Frequency multipliers
 
 When `stereo_pos_en = 0`, the `freq_mults` / `stereo_pos` field in the `mode` register can be used to apply different frequency multipliers to the two sub-channels.
@@ -814,7 +814,7 @@ Sub-channel 0 is unaffacted by detuning in all cases except `(1x, 1x)`.
 When `freq_mults[0] = 1` (3x mode) and `detune_frac = 1`, a 5x multiplier is used instead of the 3x multiplier, giving access to a just intonation major third (5x, 4x). (This was a bit of a spurious feature caused by how the `detune_frac` and 3x features are implemented.)
 Since detuning is applied to sub-channel 1 before the frequency multiplier, the detuning frequency will scale with the sub-channel's frequency multiplier.
 
-<a name="common_sat"></a>
+<!-- <a name="common_sat"></a> -->
 ### Common saturation
 
 ![Signal flow changes when common_sat = 1](PWOrionSynth-voice-deluxe-common_sat.png)
@@ -826,7 +826,7 @@ This effect creates distortion between the combined signals. It is probably most
 In the mono case, this ratio can be achieved with `freq_mults` plus detuning.
 In the stereo case, the frequency ratio is of course controlled by setting frequencies for, e g, channels 0 and 1 individually. Detuning is still useful to make the left and right outputs differ, but will not affect the frequency ratio in the distortion effect.
 
-<a name="4bit_mode"></a>
+<!-- <a name="4bit_mode"></a> -->
 ### 4 bit mode
 
 When `osc_sync = 2` in the `mode register`, the output of the slope step is quantized to 4 bits before going to the amplitude clamp step.
@@ -838,7 +838,7 @@ This can be used to imitate the triangle wave channel of the NES, which uses a 4
 When used with common saturation, 4 bit quantization will not be applied to the first term in the saturating sum, only the second.
 *In the deluxe/BOAT version, you can set `quant_fix_en=1` in the `cfg` register to make quantized mode apply quantization to both terms individually. Independently, you can set `common_quant=1` in the `mode` register to apply quantization to the output value from common saturation mode.*
 
-<a name="orion_wave"></a>
+<!-- <a name="orion_wave"></a> -->
 ### Orion Wave
 
 ![Orion Wave example](orion-wave.png)
@@ -880,7 +880,7 @@ The core idea is to take the incoming phase, shuffle the bits, add an offset, an
 	- Reducing `pwm_offset` down to zero will cause the first and second halves to become identical, creating a brighter but less complex sound
 - The mask stored in `slope_f` can be used to choose which of the shuffled bits to use. More unmasked bits create a more complex sound.
 
-<a name="sample_playback"></a>
+<!-- <a name="sample_playback"></a> -->
 ### Sample playback
 
 The Orion Wave can be used to output a 6-bit sample that is fed to the synth by writing consecutive samples to `slope_r`.
@@ -899,7 +899,7 @@ To reverse the effects of the multiplication by 3, set
 
 where `sample` is the desired output value (6 bit signed). (`3*43 = 129 = 1 (mod 64)`)
 
-<a name="osc_sync"></a>
+<!-- <a name="osc_sync"></a> -->
 ### Oscillator sync
 
 Channels 0 and 3 support two types of oscillator sync: hard and soft, controlled by the `osc_sync` field in the `mode` register.
@@ -912,7 +912,7 @@ When soft sync is used with a waveform that has `slope_r = slope_f`, inverting t
 
 Oscillator sync can be used with all kinds of waveforms including noise waveforms, but it will not affect the top 7 bits of the state of the 18 LFSR.
 
-<a name="pwl_osc"></a>
+<!-- <a name="pwl_osc"></a> -->
 ### PWL oscillator
 
 ![Linear phase and PWL phase comparison](pwl-phase.png)
@@ -936,10 +936,10 @@ The reason that the PWL oscillator was made to switche slopes back and forth twi
 **When setting `double_pitch` in the BOAT version, the half-period-pattern becomes a full-period pattern, which means that even harmonics can be introduced into waveforms
 that would otherwise have only odd harmonics.**
 
-<a name="additional_considerations"></a>
+<!-- <a name="additional_considerations"></a> -->
 ## Additional considerations
 
-<a name="click_avoidance"></a>
+<!-- <a name="click_avoidance"></a> -->
 ### Avoiding audible clicks
 
 Most parameter changes can cause a discontinuity in the waveform when they are applied. This can create an audible click, especially when turning off a waveform.
@@ -955,7 +955,7 @@ Even an instrument that should turn on and off more or less instantly should pro
 When detuning is off, it could be possible to avoid clicks when turning on a channel by
 initializing the phase to a value where the output waveform is zero, and then setting `amp` to the desired value as soon as possible.
 
-<a name="envelopes"></a>
+<!-- <a name="envelopes"></a> -->
 ### Implementing envelopes
 
 The sweep parameters can be used to implement parameter envelopes, e g, by periodically updating the sweep parameters and/or the swept parameters.
@@ -972,7 +972,7 @@ Some possible ways to handle the limited number of rate values could be:
 The slowest sweep rate is once every 2^16 cycles. At a sample rate of `fs = 1 MHz`, this results in an update rate of roughly 15 times per second.
 If you need a slower sweep rate, update the parameters directly instead.
 
-<a name="low_freq_notes"></a>
+<!-- <a name="low_freq_notes"></a> -->
 ### Low frequency notes
 
 The synth produces waveforms that are _piecewise linear_, i e, they can be divided into line segments with constant slope.
@@ -1022,7 +1022,7 @@ Output resolution is increased from 10 to 12 bits in the BOAT version. The two e
 But if it's ok to use a higher `n_clamp` value, the note can be lowered by `n_clamp` octaves before reaching the same limit of slope resolution as described above.
 The tradeoff is of course that the waveform slopes will not be rising as slowly when the amplitude is reduced, creating more waveform distorsion than with lower `n_clamp` values.
 
-<a name="oct_counter"></a>
+<!-- <a name="oct_counter"></a> -->
 ### The `counter` and `dcounter` registers
 
 The synth has a 24 bit `counter` register, which increments by one for each sample produced (usually, once every 64 clock cycles).
@@ -1038,7 +1038,7 @@ Since the `counter` register is used for several core synth functions, writing t
 
 *In the deluxe/BOAT version, the detune oscillator is based on the `dcounter` register instead, which increases by `dcounter_step` each sample. The detune oscillator's phase is calculated as `(dcounter >> 8) >> (13 - detune_exp)`, so the delta frequencies used for detuning will be the same as in the peripheral version when the default value of `dcounter_step` is used. The `dcounter` register can be written to change the current detuning phase.*
 
-<a name="how_it_works"></a>
+<!-- <a name="how_it_works"></a> -->
 ## How it works
 
 The synth is based on a few core components:
@@ -1047,7 +1047,7 @@ The synth is based on a few core components:
 - A repeating 64 cycle program that controls the ALU and register file to calculate each sample
 - A PWM output
 
-<a name="alu"></a>
+<!-- <a name="alu"></a> -->
 ### ALU
 
 The ALU has a few registers in FFs:
@@ -1076,7 +1076,7 @@ Calculations are done using
 - 11 bits signed for waveforms (starting from the output of the triangle step)
 - up to 13 bits to sweep some parameters including `f_period`, or when reading them back to the user
 
-<a name="program"></a>
+<!-- <a name="program"></a> -->
 ### Program
 
 The synth runs in a 64-cycle loop that calculates a single sample:
@@ -1112,7 +1112,7 @@ The program has a few variations:
 		- Additional steps: (8 cycles)
 - If `common_sat = 1` when `stereo_en = 1`, the program change for `common_sat` is applied during both the sub-channel 0 and 1 passes, using the first and second (channel, sub-channel) that are calculated in the respective pass.
 
-<a name="regfile"></a>
+<!-- <a name="regfile"></a> -->
 ### Register file using latches
 
 The register file uses P latches (transparent when the clock is high).
@@ -1150,7 +1150,7 @@ The registers are all initialized to zero at reset, by letting `pwls_shared_data
 
 For RTL simulation, a (hopefully) equivalent model of the registers is used, based on FFs. To handle the fact that FFs have one cycle of delay more than the P latches used in the actual implementation, the register model needs an extra input that provides the write data one cycle in advance. This is basically the D input to the FFs whose output will feed the P latches, but the muxing between internal and external write data must also be taken into account.
 
-<a name="oscillators"></a>
+<!-- <a name="oscillators"></a> -->
 ### Oscillators
 
 To reduce the effects of aliasing artifacts, the synth's oscillators use only periods that are an whole number of samples. This means that a steady note will be perfectly periodic, and any aliasing artifacts will affect existing harmonics of the waveform, where they are much less noticeable and objectionable compared to inharmonic aliasing. The synth needs to use a high sample rate to be able to reach high note frequencies with a decent frequency resolution (this also helps to reduce harmonic aliasing effects).
@@ -1178,7 +1178,7 @@ There is not much point in using a sample rate for the noise that is much higher
 
 The same mechanism to choose between small and big steps is used for the noise case as in the other cases, but the phase step is always one since there is no point in trying to go faster. The LFSR state still passes through all `2^n` states over one period, so the mantissa controls the period in the same way, but the pattern of big and small steps will be spread out a bit more randomly compared to the sawtooth oscillator case.
 
-<a name="sigma_delta"></a>
+<!-- <a name="sigma_delta"></a> -->
 ### Sigma-delta conversion
 
 As described above, the synth needs to use a high sample rate to reduce aliasing artifacts.
@@ -1195,7 +1195,7 @@ In this way, even a small 10 bit output value will have an effect over 16 cycles
 The output accumulator `out_acc` actually needs 11 bits of resolution, since the left over fractional bits can push the result over 1023.
 When it does, the PWM's duty cycle becomes 64, so the PWM needs to use 7 bits for its duty cycle.
 
-<a name="pwm_output"></a>
+<!-- <a name="pwm_output"></a> -->
 ### PWM output
 
 The 7-bit `pwm_counter` register normally samples the value of `out_acc` at the beginning of each new sample, reading `out_acc[10:4]` produced for the last sample.
@@ -1203,7 +1203,7 @@ The `pwm_counter` register then counts up by one every cycle until it reaches 64
 
 When `out_acc[10:4]` is sampled, it should contain an unsigned value between 0 and 64. To get the right range, `out_acc[10:4]` is reset to 32 at the beginning of each new sample, since the sub-channels add signed contributions to `out_acc`. Eight 7 bit signed sub-channel contributions add up to a 10 bit output value.
 
-<a name="stereo_output"></a>
+<!-- <a name="stereo_output"></a> -->
 ### Stereo output
 
 The stereo output is optimized to save space by reusing the single `pwm_counter` register to produce both the left and right stereo outputs. This comes at the cost of reducing the output resolution for either output to 9 bits, and halving the output swing (the duty cycle goes between approximately 25% and 75%).
@@ -1217,7 +1217,7 @@ While the produced PWM signal starts low and ends high, a background PWM signal 
 When `pwm_counter` produces an output for the left PWM output, the right PWM output uses the background PWM signal, and vice versa.
 The pulse frequency is kept at 64 cycles, since the two parts switch in opposite directions.
 
-<a name="write_collision"></a>
+<!-- <a name="write_collision"></a> -->
 ### Avoiding race conditions between internal and external register writes
 
 During the calculation of a sample, the synth performs a few updates on registers in the register file:
@@ -1230,7 +1230,7 @@ In these read-modify-write (RMW) operations, the synth reads the corresponding r
 
 To resolve this race condition, external writes are given priority. When an external write occurs during an RMW operation, the synth checks if it is to the same address as the target of the current RMW operation. If so, the `write_collision` register is set, and remains set for the duration the the RMW operation. This blocks the internal write that would normally occur at the end of the operation, and the value from the external write is preserved.
 
-<a name="lin_noise"></a>
+<!-- <a name="lin_noise"></a> -->
 ### *Linear noise interpolation (deluxe/BOAT version)*
 
 Linear noise interpolation exploits a number of simplifying implementation choices:
@@ -1245,7 +1245,7 @@ The two lowest bits of the LFSR state decide the two 1 bit levels that the inter
 The low bits of `counter` is used to ramp from the first level to the second level, by shifting `counter` as needed depending on the distance between the two samples.
 The triangle step is used to finish the noise signal: the signal going into the triangle step is always constant or increasing (from zero to mid-level, or from mid-level up an wrapping back to zero).
 
-<a name="space_hacks"></a>
+<!-- <a name="space_hacks"></a> -->
 ### Space saving hacks that depend on peripheral interface specifics
 
 To save some space, the implementation exploits some features of TinyQV and its peripheral interface:
@@ -1266,7 +1266,7 @@ This can cause some samples to take a few extra cycles to compute, but only duri
 The synth program only makes writes at a few time points mod 8. Once the synth has been delayed enough cycles to that writes from TinyQV happen in a cycle mod 8 when the program does not write a register, there should be no further delays.
 The exception is that changing the `stereo_en` or `common_sat` bits can cause the synth program to drift a little, because these bits change the sequencing of the program. These bits should hopefully not have to be changed so frequently that it causes audible effects due to making some samples a few cycles longer.
 
-<a name="dev_tests"></a>
+<!-- <a name="dev_tests"></a> -->
 ## Tests used in development
 
 There are a number of different aspects of the synth that need to be tested to make sure that they work:
@@ -1364,7 +1364,7 @@ The randomization is skewed so that
 
 If the model or simulation tests fail, a `vcd` file can be written with Verilator, which was very helpful for debugging.
 
-<a name="how_to_test"></a>
+<!-- <a name="how_to_test"></a> -->
 ## How to test
 
 First, connect and audio Pmod such as [Mike's audio Pmod](https://github.com/MichaelBell/tt-audio-pmod) and make sure that the synth's PWM output drives the output pin that the Pmod uses (`uo_out[7]` for Mike's audio Pmod).
@@ -1514,7 +1514,7 @@ To turn off the sweeps, use
 `pwm_offset_s` can be varied in real time for pulse width modulation. This can be used on any waveform, not just the pulse waves.
 Other effects can be achieved by increasing one slope while decreasing the other, starting at or passing through the point where the slopes are equal.
 
-<a name="ext_hw"></a>
+<!-- <a name="ext_hw"></a> -->
 ## External hardware
 
 This project needs something that can convert the PWM output into an audio signal, such as Mike's audio Pmod (https://github.com/MichaelBell/tt-audio-pmod). Make sure to configure the system to output the synth's `pwm_out` signal on the appropriate pin (`uo_out[7]` for Mike's audio Pmod).
